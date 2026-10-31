@@ -10,7 +10,7 @@ docker network inspect lab >/dev/null 2>&1 || docker network create lab
 docker compose -f compose/compose.yaml up -d
 
 # edge is quick; gitlab first boot can take several minutes; vault passes health even when sealed
-SERVICES="edge gitlab vault"
+SERVICES="edge gitlab vault gitlab-runner"
 for s in $SERVICES; do
     printf 'waiting for %s: ' "$s"
     i=0

@@ -57,10 +57,5 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
 - Pre-commit test key replaced: `AKIAIOSFODNN7EXAMPLE` -> `AKIA-REDACTED-TEST-KEY` (random AKIA + 16 chars [A-Z2-7], does not end in EXAMPLE so Gitleaks must flag it).
 - Verify: `git show HEAD -- AGENTS.md`
 ## STATUS
-- Task 0 (amend AGENTS.md): DONE.
-- Task 1 (edge + lab wiring, dummy proof): DONE.
-- Task 2 (GitLab CE behind edge): DONE (manual first-login steps in the Task 2 section above).
-- Task 3 (Harbor behind edge): DONE - 9/9 healthy, project securepipe + robot ci, dind push/pull proof with CA trust.
-- Task 4 (Vault behind edge): DONE - file storage, unsealed via helper, transit engine + ecdsa-p256 key `cosign`, least-privilege policy; key + root token only in ~/secrets (600).
-- ALL REQUESTED TASKS (0-4) COMPLETE. Stopped per instructions: no pipeline, no P1/P2.
-- Reminder: the WSL instance still shuts down ~60s after the last WSL session closes (Task 2 finding); keep a WSL terminal open while using the lab.
+- Task 1 (GitLab Runner on lab + hello-world proof): DONE - runner healthy under compose, registered non-interactively, job containers get the lab CA; hello-world pipeline success with HARBOR_HEALTH=200 via mounted CA (no -k). PAT/project/CI-path set.
+- Next: Task 2 - remove the literal AKIA key from the repo and history of onprem/shift (PLAN FIRST, human approval before any history rewrite).

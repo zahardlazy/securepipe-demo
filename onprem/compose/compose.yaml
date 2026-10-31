@@ -89,11 +89,36 @@ services:
       retries: 5
       start_period: 10s
 
+  # GitLab Runner (Task 1). Docker executor; drives the HOST dockerd via the
+  # mounted socket, so job containers are siblings on network lab. Registration
+  # and the runner CA live in the named volume (register-runner.sh); the CA is
+  # also bind-mounted from the host so tls-ca-file survives volume rebuilds.
+  gitlab-runner:
+    image: gitlab/gitlab-runner:latest
+    container_name: gitlab-runner
+    restart: unless-stopped
+    networks:
+      lab:
+        aliases:
+          - gitlab-runner
+    volumes:
+      - lab-runner-config:/etc/gitlab-runner
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${HOME}/lab-certs/lab-rootCA.pem:/etc/gitlab-runner/certs/lab-rootCA.pem:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -x gitlab-runner >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
 volumes:
   gitlab-config:
   gitlab-logs:
   gitlab-data:
   lab-vault-data:
+  lab-runner-config:
+    name: lab-runner-config
 
 networks:
   lab:
