@@ -26,23 +26,45 @@ services:
       retries: 3
       start_period: 10s
 
-  # Dummy stand-in for GitLab CE (replaced in Task 2).
-  # Service name / DNS alias stay "gitlab" so the edge config never changes.
+  # GitLab CE (Task 2). Plain HTTP inside lab; TLS terminated at edge.
   gitlab:
-    image: nginx:stable-alpine
+    image: gitlab/gitlab-ce:latest
     container_name: gitlab
     restart: unless-stopped
+    shm_size: 256m
     networks:
       lab:
         aliases:
           - gitlab
+    environment:
+      GITLAB_OMNIBUS_CONFIG: |
+        external_url 'https://gitlab.lab.local'
+        letsencrypt['enable'] = false
+        nginx['listen_port'] = 80
+        nginx['listen_https'] = false
+        nginx['redirect_http_to_https'] = false
+        registry['enable'] = false
+        prometheus_monitoring['enable'] = false
+        puma['worker_processes'] = 2
+        sidekiq['concurrency'] = 5
+        postgresql['shared_buffers'] = "256MB"
+        gitlab_rails['env'] = { 'MALLOC_ARENA_MAX' => '2' }
+        gitlab_rails['trusted_proxies'] = ['172.18.0.0/16']
     volumes:
-      - ./gitlab-dummy/index.html:/usr/share/nginx/html/index.html:ro
+      - gitlab-config:/etc/gitlab
+      - gitlab-logs:/var/log/gitlab
+      - gitlab-data:/var/opt/gitlab
     healthcheck:
-      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/ || exit 1"]
-      interval: 10s
-      timeout: 5s
-      retries: 3
+      test: ["CMD-SHELL", "curl -sf http://localhost:80/-/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 420s
+
+volumes:
+  gitlab-config:
+  gitlab-logs:
+  gitlab-data:
 
 networks:
   lab:
