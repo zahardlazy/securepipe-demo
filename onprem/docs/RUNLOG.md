@@ -57,7 +57,5 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
 - Pre-commit test: AGENTS.md instructs generating a fake AWS access key at test time (AKIA + 16 random chars from [A-Z2-7]); no literal key is committed.
 - Verify: `git show HEAD -- AGENTS.md`
 ## STATUS
-- Task 1 (GitLab Runner + hello-world proof): DONE.
-- Task 2 (literal key scrub, approved history rewrite): DONE - backup ~/onprem-shift-backup.bundle, main SHA unchanged, gitleaks 0 leaks, origin untouched.
-- Task 3 (push to lab GitLab as main): DONE - main default, stale branch deleted, PAT never persisted, origin never pushed.
-- STOPPED after Task 3 per instructions: no .gitlab-ci.yml written, Vault untouched in this round.
+- Task 1 (Vault JWT auth for GitLab CI): DONE - jwt auth + jwks (lab CA) + role gitlab-ci (bound_claims main, ttl 15m) + kv/ci/harbor; CI proof on main green (sign+verify+kv read), temp branch DENIED and deleted.
+- Next: Task 2 - pipeline stages secrets, sast-sca, build, sbom (one at a time, each green on main).
