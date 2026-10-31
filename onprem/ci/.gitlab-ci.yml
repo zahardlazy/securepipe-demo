@@ -68,12 +68,7 @@ trivy-fs:
     # filesystem scan of the checked-out repo (exit 0: findings are reported, not fatal here)
     - trivy fs --cache-dir .trivy-cache --ignorefile .trivyignore --format json --output trivy-results.json --exit-code 0 .
     - test -s trivy-results.json
-    - |
-      python3 - <<'PY'
-      import json
-      d = json.load(open('trivy-results.json'))
-      print('Trivy results (targets):', len(d.get('Results', [])))
-      PY
+    - echo "Trivy results (targets): $(grep -c '"Target"' trivy-results.json || true)"
   artifacts:
     when: always
     expire_in: 1 day
