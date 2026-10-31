@@ -56,7 +56,7 @@ trivy-fs:
     TRIVY_VERSION: "0.76.1"
   script:
     - set -o pipefail
-    # trivy 0.62.1 - installed via the official install script from the pinned release
+    # trivy 0.76.1 - installed from the pinned GitHub release tarball
     - |
       apk add --no-cache curl git tar >/dev/null
       curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" -o /tmp/trivy.tar.gz
@@ -68,7 +68,8 @@ trivy-fs:
     # filesystem scan of the checked-out repo (exit 0: findings are reported, not fatal here)
     - trivy fs --cache-dir .trivy-cache --ignorefile .trivyignore --format json --output trivy-results.json --exit-code 0 .
     - test -s trivy-results.json
-    - echo "Trivy results (targets): $(grep -c '"Target"' trivy-results.json || true)"
+    - |
+      echo "Trivy targets count: $(grep -c '"'"'"Target"'"'"' trivy-results.json || true)"
   artifacts:
     when: always
     expire_in: 1 day
