@@ -59,17 +59,6 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
 ## STATUS
 - Task 0 (amend AGENTS.md): DONE.
 - Task 1 (edge + lab wiring, dummy proof): DONE.
-- Task 2 (GitLab CE behind edge): DONE - healthy, TLS via edge proven (no -k). MANUAL STEPS for the human below.
-- Next: Task 3 - Harbor behind edge (project securepipe, robot account, docker login/push/pull test from a container on lab with CA trusted).
-
-### MANUAL STEPS (human) - GitLab first login
-1. Get the initial root password (valid ~24h after first boot; first boot 2026-11-01 ~01:21 CST):
-   wsl -d Ubuntu-24.04 -- bash -lc 'docker exec gitlab cat /etc/gitlab/initial_root_password'
-   (I verified the file exists; I have not read or printed it.)
-2. Browse to https://gitlab.lab.local (Windows: CA already trusted, hosts already maps the name). Log in as user `root` with that password.
-3. CHANGE the root password immediately when prompted (or: avatar -> Edit profile -> Password).
-4. Runner registration token (needed later for the CI runner): GitLab 18.x has no global registration token; create one in the UI:
-   - Instance runner: Admin Area -> CI/CD -> Runners -> New runner, OR
-   - Project runner: Project -> Settings -> CI/CD -> Runners -> New project runner.
-   Copy the `glrt-...` authentication token and keep it for the runner task.
-5. Keep-alive reminder: keep a WSL terminal open while using the lab (see Task 2 finding above).
+- Task 2 (GitLab CE behind edge): DONE (manual first-login steps in the Task 2 section above).
+- Task 3 (Harbor behind edge): DONE - 9/9 containers healthy, project securepipe + robot ci created (secret in ~/secrets), docker login/push/pull proven from a dind container on lab with the CA trusted (no --insecure).
+- Next: Task 4 - Vault (file storage, unseal via helper, transit engine, ecdsa-p256 key cosign, least-privilege policy).

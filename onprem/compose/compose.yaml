@@ -61,10 +61,36 @@ services:
       retries: 5
       start_period: 420s
 
+  # Vault (Task 4). File storage, plain HTTP inside lab; TLS terminated at edge.
+  vault:
+    image: hashicorp/vault:latest
+    container_name: vault
+    restart: unless-stopped
+    cap_add:
+      - IPC_LOCK
+    networks:
+      lab:
+        aliases:
+          - vault
+    environment:
+      VAULT_ADDR: http://127.0.0.1:8200
+    command: server -config=/vault/config/config.hcl
+    volumes:
+      - lab-vault-data:/vault/data
+      - ./vault/config.hcl:/vault/config/config.hcl:ro
+      - ./vault/policy/cosign.hcl:/vault/policies/cosign.hcl:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null 'http://127.0.0.1:8200/v1/sys/health?sealedcode=200&uninitcode=200' || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
 volumes:
   gitlab-config:
   gitlab-logs:
   gitlab-data:
+  lab-vault-data:
 
 networks:
   lab:
