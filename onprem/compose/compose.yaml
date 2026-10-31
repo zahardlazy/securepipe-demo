@@ -82,6 +82,8 @@ services:
       - lab-vault-data:/vault/data
       - ../vault/config.hcl:/vault/config/config.hcl:ro
       - ../vault/policy/cosign.hcl:/vault/policies/cosign.hcl:ro
+      - ../vault/policy/gitlab-ci.hcl:/vault/policies/gitlab-ci.hcl:ro
+      - ${HOME}/lab-certs/lab-rootCA.pem:/vault/certs/lab-rootCA.pem:ro
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null 'http://127.0.0.1:8200/v1/sys/health?sealedcode=200&uninitcode=200' || exit 1"]
       interval: 15s
@@ -90,9 +92,7 @@ services:
       start_period: 10s
 
   # GitLab Runner (Task 1). Docker executor; drives the HOST dockerd via the
-  # mounted socket, so job containers are siblings on network lab. Registration
-  # and the runner CA live in the named volume (register-runner.sh); the CA is
-  # also bind-mounted from the host so tls-ca-file survives volume rebuilds.
+  # mounted socket, so job containers are siblings on network lab.
   gitlab-runner:
     image: gitlab/gitlab-runner:latest
     container_name: gitlab-runner

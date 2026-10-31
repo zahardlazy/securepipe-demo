@@ -1,0 +1,45 @@
+# JWT-Vault proof job (Task 1). Runs on the lab runner (alpine job containers
+# already get the lab CA mounted read-only). Image pinned by tag (alpine:3.20 =
+# digest pinned at the runner level; see RUNLOG).
+vault-jwt-proof:
+  id_tokens:
+    VAULT_ID_TOKEN:
+      aud: https://vault.lab.local
+  script:
+    - set -o pipefail
+    - apk add --no-cache curl jq >/dev/null
+    # 1. exchange the GitLab id_token for a short-lived Vault token (role gitlab-ci)
+    - >
+      VAULT_TOKEN=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt
+      -X POST -H 'Content-Type: application/json'
+      -d '{"role": "gitlab-ci", "jwt": '"$VAULT_ID_TOKEN"'}'
+      https://vault.lab.local/v1/auth/jwt/login | jq -r .auth.client_token)
+    - test -n "$VAULT_TOKEN" && test "$VAULT_TOKEN" != null
+    # 2. sign a test payload with transit/sign/cosign
+    - echo -n hello-securepipe | base64 | tr -d '\n' > /tmp/payload.b64
+    - >
+      SIG=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt
+      -X POST -H "X-Vault-Token: $VAULT_TOKEN"
+      -d '{"input": "'"$(cat /tmp/payload.b64)"'"}'
+      https://vault.lab.local/v1/transit/sign/cosign | jq -r .data.signature)
+    - test -n "$SIG" && test "$SIG" != null
+    - echo "signature received (not printed)"
+    # 3. verify it with transit/verify/cosign
+    - >
+      VERIFY=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt
+      -X POST -H "X-Vault-Token: $VAULT_TOKEN"
+      -d '{"input": "'"$(cat /tmp/payload.b64)"'", "signature": "'"$SIG"'"}'
+      https://vault.lab.local/v1/transit/verify/cosign | jq -r .data.valid)
+    - test "$VERIFY" = true
+    - echo "TRANSIT-SIGN-VERIFY-OK"
+    # 4. read the Harbor robot credentials from kv/data/ci/harbor (masked)
+    - >
+      KV_USER=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt
+      -H "X-Vault-Token: $VAULT_TOKEN"
+      https://vault.lab.local/v1/kv/data/ci/harbor | jq -r .data.data.robot_user)
+    - test -n "$KV_USER" && test "$KV_USER" != null
+    - echo "KV-HARBOR-READ-OK (values masked)"
+  artifacts:
+    when: always
+    expire_in: 1 day
+    paths: []
