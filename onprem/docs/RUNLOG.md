@@ -58,5 +58,6 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
 - Verify: `git show HEAD -- AGENTS.md`
 ## STATUS
 - Task 1 (GitLab Runner + hello-world proof): DONE.
-- Task 2 (literal key removed, approved history rewrite): DONE - backup bundle at ~/onprem-shift-backup.bundle, main unchanged, gitleaks 0 leaks, origin untouched.
-- Next: Task 3 - push onprem/shift to the local GitLab as main (one-off PAT header, URL-scoped CA), set main as default, delete the stale smoke-test branch; no push to origin.
+- Task 2 (literal key scrub, approved history rewrite): DONE - backup ~/onprem-shift-backup.bundle, main SHA unchanged, gitleaks 0 leaks, origin untouched.
+- Task 3 (push to lab GitLab as main): DONE - main default, stale branch deleted, PAT never persisted, origin never pushed.
+- STOPPED after Task 3 per instructions: no .gitlab-ci.yml written, Vault untouched in this round.
