@@ -60,5 +60,7 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
 - Task 0 (amend AGENTS.md): DONE.
 - Task 1 (edge + lab wiring, dummy proof): DONE.
 - Task 2 (GitLab CE behind edge): DONE (manual first-login steps in the Task 2 section above).
-- Task 3 (Harbor behind edge): DONE - 9/9 containers healthy, project securepipe + robot ci created (secret in ~/secrets), docker login/push/pull proven from a dind container on lab with the CA trusted (no --insecure).
-- Next: Task 4 - Vault (file storage, unseal via helper, transit engine, ecdsa-p256 key cosign, least-privilege policy).
+- Task 3 (Harbor behind edge): DONE - 9/9 healthy, project securepipe + robot ci, dind push/pull proof with CA trust.
+- Task 4 (Vault behind edge): DONE - file storage, unsealed via helper, transit engine + ecdsa-p256 key `cosign`, least-privilege policy; key + root token only in ~/secrets (600).
+- ALL REQUESTED TASKS (0-4) COMPLETE. Stopped per instructions: no pipeline, no P1/P2.
+- Reminder: the WSL instance still shuts down ~60s after the last WSL session closes (Task 2 finding); keep a WSL terminal open while using the lab.

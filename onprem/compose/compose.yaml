@@ -62,6 +62,9 @@ services:
       start_period: 420s
 
   # Vault (Task 4). File storage, plain HTTP inside lab; TLS terminated at edge.
+  # NOTE: command is just "server" - the image entrypoint adds -config=/vault/config
+  # (which contains our mounted config.hcl). Passing our own -config would load the
+  # listener stanza twice (vault merges multiple -config flags) and fail to bind 8200.
   vault:
     image: hashicorp/vault:latest
     container_name: vault
@@ -74,11 +77,11 @@ services:
           - vault
     environment:
       VAULT_ADDR: http://127.0.0.1:8200
-    command: server -config=/vault/config/config.hcl
+    command: server
     volumes:
       - lab-vault-data:/vault/data
-      - ./vault/config.hcl:/vault/config/config.hcl:ro
-      - ./vault/policy/cosign.hcl:/vault/policies/cosign.hcl:ro
+      - ../vault/config.hcl:/vault/config/config.hcl:ro
+      - ../vault/policy/cosign.hcl:/vault/policies/cosign.hcl:ro
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null 'http://127.0.0.1:8200/v1/sys/health?sealedcode=200&uninitcode=200' || exit 1"]
       interval: 15s
