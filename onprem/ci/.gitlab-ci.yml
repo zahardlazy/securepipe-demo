@@ -1,5 +1,6 @@
-# JWT-Vault proof job (Task 1) - debug pass: surface the vault login HTTP code
-# and the error body (only when the login fails; success bodies are never shown).
+# JWT-Vault proof job (Task 1). v3: build the JSON payload in a FILE (heredoc),
+# never by shell-quote concatenation - GitLab YAML collapsing corrupted the
+# inline -d quoting and the request body was malformed JSON.
 vault-jwt-proof:
   id_tokens:
     VAULT_ID_TOKEN:
@@ -8,37 +9,36 @@ vault-jwt-proof:
     - set -o pipefail
     - apk add --no-cache curl jq >/dev/null
     # 1. exchange the GitLab id_token for a short-lived Vault token (role gitlab-ci)
-    - >
-      RESP=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt
-      -X POST -H 'Content-Type: application/json'
-      -d '{"role": "gitlab-ci", "jwt": '"$VAULT_ID_TOKEN"'}'
-      https://vault.lab.local/v1/auth/jwt/login)
-    - >
-      VAULT_TOKEN=$(echo "$RESP" | jq -r 'if .auth and .auth.client_token then
-      .auth.client_token else "" end')
-    - >
-      if [ -z "$VAULT_TOKEN" ]; then echo "VAULT-LOGIN-FAILED:";
-      echo "$RESP" | jq -c '{errors: (.errors // ["no auth field"])}'; exit 1; fi
+    - |
+      cat > /tmp/login.json <<JSONEOF
+      {"role": "gitlab-ci", "jwt": "$VAULT_ID_TOKEN"}
+      JSONEOF
+    - |
+      RESP=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt -X POST -H 'Content-Type: application/json' --data-binary @/tmp/login.json https://vault.lab.local/v1/auth/jwt/login)
+    - |
+      VAULT_TOKEN=$(printf %s "$RESP" | jq -r 'if .auth and .auth.client_token then .auth.client_token else "" end')
+    - |
+      if [ -z "$VAULT_TOKEN" ]; then printf 'VAULT-LOGIN-FAILED: '; printf %s "$RESP" | jq -c '{errors}'; exit 1; fi
     # 2. sign a test payload with transit/sign/cosign
-    - echo -n hello-securepipe | base64 | tr -d '\n' > /tmp/payload.b64
-    - >
-      SIG=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt
-      -X POST -H "X-Vault-Token: $VAULT_TOKEN"
-      -d '{"input": "'"$(cat /tmp/payload.b64)"'"}'
-      https://vault.lab.local/v1/transit/sign/cosign | jq -r 'if .data and .data.signature then .data.signature else "" end')
+    - printf 'hello-securepipe' | base64 | tr -d '\n' > /tmp/payload.b64
+    - |
+      cat > /tmp/sign.json <<JSONEOF
+      {"input": "$(cat /tmp/payload.b64)"}
+      JSONEOF
+    - |
+      SIG=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt -X POST -H "X-Vault-Token: $VAULT_TOKEN" --data-binary @/tmp/sign.json https://vault.lab.local/v1/transit/sign/cosign | jq -r 'if .data and .data.signature then .data.signature else "" end')
     - test -n "$SIG" && echo "signature received (not printed)"
     # 3. verify it with transit/verify/cosign
-    - >
-      VERIFY=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt
-      -X POST -H "X-Vault-Token: $VAULT_TOKEN"
-      -d '{"input": "'"$(cat /tmp/payload.b64)"'", "signature": "'"$SIG"'"}'
-      https://vault.lab.local/v1/transit/verify/cosign | jq -r 'if .data then .data.valid else false end')
+    - |
+      cat > /tmp/verify.json <<JSONEOF
+      {"input": "$(cat /tmp/payload.b64)", "signature": "$SIG"}
+      JSONEOF
+    - |
+      VERIFY=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt -X POST -H "X-Vault-Token: $VAULT_TOKEN" --data-binary @/tmp/verify.json https://vault.lab.local/v1/transit/verify/cosign | jq -r 'if .data then .data.valid else false end')
     - test "$VERIFY" = true
     - echo "TRANSIT-SIGN-VERIFY-OK"
     # 4. read the Harbor robot credentials from kv/data/ci/harbor (masked)
-    - >
-      KV_USER=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt
-      -H "X-Vault-Token: $VAULT_TOKEN"
-      https://vault.lab.local/v1/kv/data/ci/harbor | jq -r 'if .data and .data.data then .data.data.robot_user else "" end')
+    - |
+      KV_USER=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt -H "X-Vault-Token: $VAULT_TOKEN" https://vault.lab.local/v1/kv/data/ci/harbor | jq -r 'if .data and .data.data then .data.data.robot_user else "" end')
     - test -n "$KV_USER"
     - echo "KV-HARBOR-READ-OK (values masked)"
