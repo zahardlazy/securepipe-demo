@@ -57,5 +57,6 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
 - Pre-commit test: AGENTS.md instructs generating a fake AWS access key at test time (AKIA + 16 random chars from [A-Z2-7]); no literal key is committed.
 - Verify: `git show HEAD -- AGENTS.md`
 ## STATUS
-- Task 1 (Vault JWT auth for GitLab CI): DONE - jwt auth + jwks (lab CA) + role gitlab-ci (bound_claims main, ttl 15m) + kv/ci/harbor; CI proof on main green (sign+verify+kv read), temp branch DENIED and deleted.
-- Next: Task 2 - pipeline stages secrets, sast-sca, build, sbom (one at a time, each green on main).
+- Task 1 (Vault JWT auth for GitLab CI): DONE.
+- Task 2 part 1 (secrets + sast-sca stages): DONE - pipeline 15 on main all green (gitleaks 8.30.1, semgrep 1.181.0, trivy 0.76.1, vault-jwt-proof).
+- Next: Task 2c - build stage (Kaniko -> harbor.lab.local/securepipe/app, CA trusted in Kaniko, creds from Vault KV, IMAGE_DIGEST dotenv artifact), then Task 2d - sbom (syft CycloneDX by digest).
