@@ -35,6 +35,18 @@ onprem/
 - One local CA signs all certs (mkcert or step-ca). Install the CA into: runner, Kaniko jobs, K3s (`registries.yaml`), Kyverno. Do not use `--insecure` flags.
 - RAM budget (estimates): GitLab 4-6 GB, Harbor 3-4 GB, K3s 1-2 GB, Vault < 1 GB, DefectDojo ~3 GB. Tune GitLab (puma/sidekiq concurrency) down if needed.
 
+## Network and ports plan
+- One nginx container named `edge` on network `lab` carries the network aliases `gitlab.lab.local`, `vault.lab.local`, `harbor.lab.local` and is the ONLY service publishing host ports: 443 (TLS) and 80 (permanent redirect to https).
+- `edge` terminates TLS with the mkcert certificates from `~/lab-certs` and routes by `server_name` to the backends over plain HTTP inside `lab`.
+- Backends (GitLab CE, Harbor, Vault) publish NO host ports and listen on plain HTTP inside the `lab` network; they are reachable from Windows/WSL only through `edge`.
+- Git over HTTPS only; no SSH exposure.
+- All proxied routes pass `X-Forwarded-Proto https`. Harbor routes additionally set `client_max_body_size 0` and `proxy_request_buffering off` (stream large image pushes without buffering).
+
+## Lab operations requirements
+- Committed helper scripts under `onprem/`: `up.sh` (ensure network + start all services), `down.sh` (stop all services, keep volumes/data), `vault-unseal.sh` (reads unseal keys from `~/secrets`, never prints them).
+- Every long-running service runs with `restart: unless-stopped`.
+- Every service defines a Docker healthcheck; `up.sh` waits for healthy state before returning.
+
 ## Tasks, in order (each has an acceptance test)
 
 ### P0 — must work first
@@ -56,7 +68,7 @@ onprem/
 9. Skip SonarQube (Semgrep already covers SAST). VLAN 10/100/200 and pfSense are shown on the diagram only.
 
 ## Pre-commit test (developer workstation)
-`.pre-commit-config.yaml` + `.gitleaks.toml` already exist in the repo; reuse them. *Test:* committing a file containing the public AWS example key `AKIAIOSFODNN7EXAMPLE` is blocked.
+`.pre-commit-config.yaml` + `.gitleaks.toml` already exist in the repo; reuse them. *Test:* committing a file containing the fake, randomly generated AWS key `AKIA-REDACTED-TEST-KEY` is blocked.
 
 ## Deliverables
 - `onprem/docs/architecture.md`: logical diagram (Mermaid) of what is actually installed and the data flows between components; list of installed vs not installed.

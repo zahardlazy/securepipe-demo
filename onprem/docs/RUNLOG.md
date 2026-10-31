@@ -51,3 +51,11 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
 - mkcert CAROOT: `/home/starfall/.local/share/mkcert` (from Windows: `\\wsl$\Ubuntu-24.04\home\starfall\.local\share\mkcert\rootCA.pem`).
 - CA is NOT in the WSL system trust store (needs sudo; not requested) and NOT in Windows (human imports it; commands in the session report).
 - Host-level `curl https://gitlab.lab.local` (AGENTS.md P0 test) becomes meaningful once the real GitLab/Harbor containers run (P0-2/P0-4) and `/etc/hosts` maps the names; the container-to-container proof above is the P0-1 acceptance per the session instructions.
+
+## Task 0 - AGENTS.md amendments (2026-11-01)
+- Added `Network and ports plan` (edge proxy: nginx `edge` on `lab` carrying the three host aliases, the only service publishing host ports 443/80 with 80 redirecting to https, TLS from `~/lab-certs`, server_name routing to plain-HTTP backends that publish no host ports, X-Forwarded-Proto https everywhere, Harbor: client_max_body_size 0 + proxy_request_buffering off) and `Lab operations requirements` (onprem/up.sh, down.sh, vault-unseal.sh reading `~/secrets` without printing, restart unless-stopped, healthchecks everywhere).
+- Pre-commit test key replaced: `AKIAIOSFODNN7EXAMPLE` -> `AKIA-REDACTED-TEST-KEY` (random AKIA + 16 chars [A-Z2-7], does not end in EXAMPLE so Gitleaks must flag it).
+- Verify: `git show HEAD -- AGENTS.md`
+## STATUS
+- Task 0 (amend AGENTS.md): DONE - network/ports plan + lab ops requirements + random pre-commit test key, committed.
+- Next: Task 1 - edge proxy + lab wiring; dummy-backend proof from a container and from WSL (curl --cacert).
