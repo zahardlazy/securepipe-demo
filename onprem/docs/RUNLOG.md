@@ -57,5 +57,6 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
 - Pre-commit test: AGENTS.md instructs generating a fake AWS access key at test time (AKIA + 16 random chars from [A-Z2-7]); no literal key is committed.
 - Verify: `git show HEAD -- AGENTS.md`
 ## STATUS
-- Task 1 (GitLab Runner on lab + hello-world proof): DONE - runner healthy under compose, registered non-interactively, job containers get the lab CA; hello-world pipeline success with HARBOR_HEALTH=200 via mounted CA (no -k). PAT/project/CI-path set.
-- Next: Task 2 - remove the literal AKIA key from the repo and history of onprem/shift (PLAN FIRST, human approval before any history rewrite).
+- Task 1 (GitLab Runner + hello-world proof): DONE.
+- Task 2 (literal key removed, approved history rewrite): DONE - backup bundle at ~/onprem-shift-backup.bundle, main unchanged, gitleaks 0 leaks, origin untouched.
+- Next: Task 3 - push onprem/shift to the local GitLab as main (one-off PAT header, URL-scoped CA), set main as default, delete the stale smoke-test branch; no push to origin.
