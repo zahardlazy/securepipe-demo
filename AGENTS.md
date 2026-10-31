@@ -68,7 +68,7 @@ onprem/
 9. Skip SonarQube (Semgrep already covers SAST). VLAN 10/100/200 and pfSense are shown on the diagram only.
 
 ## Pre-commit test (developer workstation)
-`.pre-commit-config.yaml` + `.gitleaks.toml` already exist in the repo; reuse them. *Test:* committing a file containing the fake, randomly generated AWS key `AKIA-REDACTED-TEST-KEY` is blocked.
+`.pre-commit-config.yaml` + `.gitleaks.toml` already exist in the repo; reuse them. *Test:* committing a file containing a fake AWS access key generated at test time (`AKIA` + 16 random chars from `[A-Z2-7]`) is blocked; never commit such a literal key.
 
 ## Deliverables
 - `onprem/docs/architecture.md`: logical diagram (Mermaid) of what is actually installed and the data flows between components; list of installed vs not installed.

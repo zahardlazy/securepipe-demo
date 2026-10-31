@@ -54,7 +54,7 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
 
 ## Task 0 - AGENTS.md amendments (2026-11-01)
 - Added `Network and ports plan` (edge proxy: nginx `edge` on `lab` carrying the three host aliases, the only service publishing host ports 443/80 with 80 redirecting to https, TLS from `~/lab-certs`, server_name routing to plain-HTTP backends that publish no host ports, X-Forwarded-Proto https everywhere, Harbor: client_max_body_size 0 + proxy_request_buffering off) and `Lab operations requirements` (onprem/up.sh, down.sh, vault-unseal.sh reading `~/secrets` without printing, restart unless-stopped, healthchecks everywhere).
-- Pre-commit test key replaced: `AKIAIOSFODNN7EXAMPLE` -> `AKIA-REDACTED-TEST-KEY` (random AKIA + 16 chars [A-Z2-7], does not end in EXAMPLE so Gitleaks must flag it).
+- Pre-commit test: AGENTS.md instructs generating a fake AWS access key at test time (AKIA + 16 random chars from [A-Z2-7]); no literal key is committed.
 - Verify: `git show HEAD -- AGENTS.md`
 ## STATUS
 - Task 1 (GitLab Runner on lab + hello-world proof): DONE - runner healthy under compose, registered non-interactively, job containers get the lab CA; hello-world pipeline success with HARBOR_HEALTH=200 via mounted CA (no -k). PAT/project/CI-path set.

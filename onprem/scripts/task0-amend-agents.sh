@@ -1,17 +1,14 @@
 #!/usr/bin/env bash
-# Task 0 - amend AGENTS.md per human instructions, then commit everything.
+# Task 0 - amend AGENTS.md per human instructions, then commit everything. (v2)
+# v2: the pre-commit test references generating a fake AWS access key AT TEST
+# TIME; no literal key is written anywhere (Task 2 scrubbed the committed one).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 BRANCH="$(git branch --show-current)"
 [ "$BRANCH" = "onprem/shift" ] || { echo "ERROR: branch is $BRANCH, expected onprem/shift" >&2; exit 1; }
-grep -q 'AKIAIOSFODNN7EXAMPLE' AGENTS.md || { echo "ERROR: old example key not found in AGENTS.md" >&2; exit 1; }
-if grep -q '^## Network and ports plan' AGENTS.md; then echo "ERROR: section already present" >&2; exit 1; fi
-
-# random fake AWS key: AKIA + 16 chars from [A-Z2-7]; must not end in EXAMPLE
-KEY="AKIA$(head -c 20 /dev/urandom | base32 | tr -d '=\n' | cut -c1-16)"
-case "$KEY" in *EXAMPLE) echo "ERROR: unlucky random key ends in EXAMPLE; rerun" >&2; exit 1;; esac
-echo "generated fake test key: $KEY"
+if grep -q '^## Network and ports plan' AGENTS.md; then echo "ERROR: section already present (already amended)" >&2; exit 1; fi
+grep -q '^`\.pre-commit-config\.yaml`' AGENTS.md || { echo "ERROR: pre-commit test line not found in AGENTS.md" >&2; exit 1; }
 
 TMPD="$(mktemp -d)"
 trap 'rm -rf "$TMPD"' EXIT
@@ -33,28 +30,17 @@ awk -v f="$TMPD/section.md" 'BEGIN{while((getline l < f)>0) sec=sec l "\n"} /^##
 mv AGENTS.md.new AGENTS.md
 grep -q '^## Network and ports plan' AGENTS.md || { echo "ERROR: section insertion failed" >&2; exit 1; }
 
-sed -i "s/the public AWS example key \`AKIAIOSFODNN7EXAMPLE\`/the fake, randomly generated AWS key \`$KEY\`/" AGENTS.md
-grep -q "$KEY" AGENTS.md || { echo "ERROR: key replacement failed" >&2; exit 1; }
-if grep -q 'AKIAIOSFODNN7EXAMPLE' AGENTS.md; then echo "ERROR: old key still present" >&2; exit 1; fi
+sed -i 's|^`\.pre-commit-config\.yaml`.*$|`.pre-commit-config.yaml` + `.gitleaks.toml` already exist in the repo; reuse them. *Test:* committing a file containing a fake AWS access key generated at test time (`AKIA` + 16 random chars from `[A-Z2-7]`) is blocked; never commit such a literal key.|' AGENTS.md
+grep -q 'generated at test time' AGENTS.md || { echo "ERROR: pre-commit test line replacement failed" >&2; exit 1; }
 
 printf '\n## Task 0 - AGENTS.md amendments (%s)\n' "$(date +%F)" >> onprem/docs/RUNLOG.md
 cat >> onprem/docs/RUNLOG.md <<'EOF'
 - Added `Network and ports plan` (edge proxy: nginx `edge` on `lab` carrying the three host aliases, the only service publishing host ports 443/80 with 80 redirecting to https, TLS from `~/lab-certs`, server_name routing to plain-HTTP backends that publish no host ports, X-Forwarded-Proto https everywhere, Harbor: client_max_body_size 0 + proxy_request_buffering off) and `Lab operations requirements` (onprem/up.sh, down.sh, vault-unseal.sh reading `~/secrets` without printing, restart unless-stopped, healthchecks everywhere).
-- Pre-commit test key replaced: `AKIAIOSFODNN7EXAMPLE` -> `__FAKEKEY__` (random AKIA + 16 chars [A-Z2-7], does not end in EXAMPLE so Gitleaks must flag it).
-- Verify: `git show HEAD -- AGENTS.md`
-EOF
-sed -i "s/__FAKEKEY__/$KEY/" onprem/docs/RUNLOG.md
-
-sed -i '/^## STATUS$/,$d' onprem/docs/RUNLOG.md
-cat >> onprem/docs/RUNLOG.md <<'EOF'
-## STATUS
-- Task 0 (amend AGENTS.md): DONE - network/ports plan + lab ops requirements + random pre-commit test key, committed.
-- Next: Task 1 - edge proxy + lab wiring; dummy-backend proof from a container and from WSL (curl --cacert).
+- Pre-commit test: AGENTS.md instructs generating a fake AWS access key at test time (AKIA + 16 random chars from [A-Z2-7]); no literal key is committed.
 EOF
 
 git --no-pager diff --stat
 git add AGENTS.md onprem/scripts/task0-amend-agents.sh onprem/docs/RUNLOG.md
-git commit -m "AGENTS.md: network/ports plan (edge proxy), lab ops requirements, random pre-commit key"
-git --no-pager log --oneline -2
-git status --short
+git commit -m "AGENTS.md: network/ports plan (edge proxy), lab ops requirements, test-time generated pre-commit key"
+git --no-pager log --oneline -1
 echo TASK0-DONE
