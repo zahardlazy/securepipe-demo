@@ -57,5 +57,6 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
 - Pre-commit test key replaced: `AKIAIOSFODNN7EXAMPLE` -> `AKIA-REDACTED-TEST-KEY` (random AKIA + 16 chars [A-Z2-7], does not end in EXAMPLE so Gitleaks must flag it).
 - Verify: `git show HEAD -- AGENTS.md`
 ## STATUS
-- Task 0 (amend AGENTS.md): DONE - network/ports plan + lab ops requirements + random pre-commit test key, committed.
-- Next: Task 1 - edge proxy + lab wiring; dummy-backend proof from a container and from WSL (curl --cacert).
+- Task 0 (amend AGENTS.md): DONE.
+- Task 1 (edge + lab wiring, dummy backend proof): DONE - edge healthy on 443/80, TLS routing proven from a container and from WSL (no -k, no --insecure).
+- Next: Task 2 - GitLab CE behind edge (external_url https://gitlab.lab.local, memory tuned, no registry, no SSH exposure); after healthy: STOP and document the manual steps (root password, first login, runner token).
