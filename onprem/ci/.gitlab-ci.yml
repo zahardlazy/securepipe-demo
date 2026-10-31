@@ -2,6 +2,7 @@
 # ahead of the Task-1 proof job. Versions pinned; every script step pipefail.
 stages:
   - secrets
+  - sast-sca
   - vault-proof
 
 # --- secrets: gitleaks with the repo config and fingerprint baseline ---
@@ -24,6 +25,63 @@ gitleaks:
     expire_in: 1 day
     paths:
       - gitleaks-report.json
+
+# --- sast-sca: semgrep 1.181.0 (same pin as the GitHub workflow) ---
+semgrep:
+  stage: sast-sca
+  image: python:3.11-slim
+  script:
+    - set -o pipefail
+    - pip install --no-cache-dir semgrep==1.181.0
+    - semgrep --version
+    # reuse the repo ignore file
+    - test -f .semgrepignore
+    - semgrep scan --config auto --sarif --output semgrep-results.sarif || true
+    - semgrep scan --config auto --json --output semgrep-results.json || true
+    - test -s semgrep-results.sarif && test -s semgrep-results.json
+    - |
+      python3 -c "import json;d=json.load(open('semgrep-results.json'));print('Semgrep findings:',len(d.get('results',[])))"
+  artifacts:
+    when: always
+    expire_in: 1 day
+    paths:
+      - semgrep-results.sarif
+      - semgrep-results.json
+
+# --- sast-sca: trivy filesystem scan (pinned version) ---
+trivy-fs:
+  stage: sast-sca
+  image: alpine:3.20
+  variables:
+    TRIVY_VERSION: "0.62.1"
+  script:
+    - set -o pipefail
+    # trivy 0.62.1 - installed via the official install script from the pinned release
+    - |
+      apk add --no-cache curl git >/dev/null
+      curl -fsSL "https://raw.githubusercontent.com/aquasecurity/trivy/refs/tags/v${TRIVY_VERSION}/contrib/install.sh" -o /tmp/install-trivy.sh
+      sh /tmp/install-trivy.sh -b /usr/local/bin "v${TRIVY_VERSION}"
+      trivy --version
+    # reuse the repo .trivyignore
+    - test -f .trivyignore
+    # filesystem scan of the checked-out repo (exit 0: findings are reported, not fatal here)
+    - trivy fs --cache-dir .trivy-cache --ignorefile .trivyignore --format json --output trivy-results.json --exit-code 0 .
+    - test -s trivy-results.json
+    - |
+      python3 - <<'PY'
+      import json
+      d = json.load(open('trivy-results.json'))
+      print('Trivy results (targets):', len(d.get('Results', [])))
+      PY
+  artifacts:
+    when: always
+    expire_in: 1 day
+    paths:
+      - trivy-results.json
+  cache:
+    key: trivy-cache
+    paths:
+      - .trivy-cache
 
 # --- Task 1 proof job (kept green as the JWT regression check) ---
 vault-jwt-proof:
