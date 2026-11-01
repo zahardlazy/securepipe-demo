@@ -28,6 +28,14 @@ export VAULT_ADDR=https://vault.lab.local
 export VAULT_TOKEN="$VTOKEN"
 export VAULT_CACERT="$CA"
 export SSL_CERT_FILE="$CA"
+# Harbor registry auth (robot creds from Vault KV - same flow as the CI jobs)
+curl -sS --cacert "$CA" -H "X-Vault-Token: $VAULT_TOKEN" https://vault.lab.local/v1/kv/data/ci/harbor > /tmp/demo-kv.json
+HARBOR_USER=$(python3 -c 'import json;print(json.load(open("/tmp/demo-kv.json"))["data"]["data"]["robot_user"])')
+HARBOR_PASS=$(python3 -c 'import json;print(json.load(open("/tmp/demo-kv.json"))["data"]["data"]["robot_secret"])')
+rm -f /tmp/demo-kv.json
+mkdir -p /tmp/demo-dockercfg
+printf '{"auths":{"harbor.lab.local":{"auth":"%s"}}}' "$(printf '%s:%s' "$HARBOR_USER" "$HARBOR_PASS" | base64 | tr -d '\n')" > /tmp/demo-dockercfg/config.json
+export DOCKER_CONFIG=/tmp/demo-dockercfg
 "$CS" public-key --key hashivault://cosign > /tmp/demo-cosign.pub
 if "$CS" verify --key hashivault://cosign --insecure-ignore-tlog "$IMAGE" >/dev/null 2>&1; then
   echo "PASS: image signature verified via Vault transit"
