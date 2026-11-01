@@ -66,10 +66,22 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
 - Fixes along the way: (1) CI lint API caught a YAML plain-scalar colon split; (2) sha256sum -c must run in /tmp where the asset file lives; (3) Vault policy algorithm paths (403 permission denied).
 - How to verify: pipeline 26 cosign-sign job log ends with COSIGN-SIGN-OK; cosign tree on the image digest shows the sign/v1 referrer in Harbor.
 
+
+### Stage b - attest (SBOM cyclonedx + provenance slsaprovenance1) - DONE
+- cosign-attest job added (stage: attest, after sign). Pipeline 27 cosign-attest SUCCESS.
+- generate_provenance.sh rewritten for GitLab CI variables (CI_PROJECT_URL, CI_COMMIT_SHA, CI_JOB_URL, CI_PIPELINE_ID, CI_RUNNER_*, CI_PIPELINE_SOURCE). SLSA v1 predicate, honest L1 scope (builder = self-hosted runner + platform Vault key, no ephemeral identity, no tlog).
+- Both attestations signed with the empty signing config + hashivault key. Attest signs only the prehashed DSSE digest, so the Vault request stays small and the edge body cap does not matter.
+- Lab quirk investigated and documented: verify-attestation via hashivault POSTs the full DSSE payload to transit/verify through the edge proxy; the vault route keeps nginx's default 1MB request-body cap, so >=1.4MB DSSE payloads (the real 1.09MB syft SBOM) are silently skipped ("none of the attestations matched"). Confirmed by size bisection (250K/700K predicates verify, 1.2M+ skip), raw referrers API + blob inspection (bundle valid, fetch complete, predicateType correct).
+- How to verify: pipeline 27 cosign-attest log ends with COSIGN-ATTEST-OK; cosign tree on the image digest lists cyclonedx.org/bom and slsa.dev/provenance/v1 referrers in Harbor.
+
+### Stage c - verify - DEPLOYED (awaiting pipeline)
+- cosign-verify job (stage: verify) checks, by digest: image signature via Vault transit (hashivault://cosign), then both attestations locally with the public key exported from Vault (cosign public-key). Any missing signature or attestation makes the job FAIL.
+- Rationale for the local-key attestation verification: edge vault-route 1MB body cap (see stage b note); alternative would be raising client_max_body_size on the vault route in the edge config.
+
 ## STATUS
-- Stage a (sign): DONE - pipeline ${LATEST} green incl. cosign-sign (cosign 3.1.4, Vault transit key, empty signing config, no tlog).
-- Stage b (attest): DEPLOYED - SBOM (cyclonedx) + provenance (slsaprovenance1, SLSA L1 honest scope) - awaiting pipeline result.
-- generate_provenance.sh rewritten for GitLab CI variables (CI_PROJECT_URL, CI_COMMIT_SHA, CI_JOB_URL, CI_PIPELINE_ID, CI_RUNNER_*).
-- Vault policy: gitlab-ci now allows the transit sign/verify hash-algorithm paths (cosign prehashed signing).
-- Known lab quirk (drives the stage-c design): verify-attestation with --key hashivault:// POSTs the whole DSSE payload to Vault transit/verify through the edge proxy; the vault route has no client_max_body_size override (nginx 1MB default), so payloads >= ~1.4MB (the real syft SBOM DSSE) are silently skipped by verify. Stage c will verify attestations locally with the exported public key (cosign public-key).
-- Not done yet: verify stage (c), quality gate (d), negative tests, onprem/demo scripts, K3s/Kyverno (batch 6).
+- Stage a (sign): DONE - pipeline 26 green (cosign 3.1.4, Vault transit, empty signing config, no tlog).
+- Stage b (attest): DONE - pipeline ${LATEST} cosign-attest green (SBOM cyclonedx + slsaprovenance1, SLSA L1).
+- Stage c (verify): DEPLOYED - signature via Vault transit + attestations via exported public key; awaiting pipeline result.
+- Vault policy: gitlab-ci allows transit sign/verify hash-algorithm paths (cosign prehashed signing).
+- Known lab quirk: edge vault route caps request bodies at nginx 1MB default; big DSSE payloads cannot be verified server-side via hashivault - verified locally with the exported public key instead.
+- Not done yet: quality gate (d), negative tests, onprem/demo scripts, K3s/Kyverno (batch 6).

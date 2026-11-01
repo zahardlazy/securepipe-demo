@@ -7,6 +7,7 @@ stages:
   - sbom
   - sign
   - attest
+  - verify
   - vault-proof
 
 # --- secrets: gitleaks with the repo config and fingerprint baseline ---
@@ -343,3 +344,75 @@ cosign-attest:
       SSL_CERT_FILE=/usr/local/share/ca-certificates/lab-rootCA.crt \
       cosign attest --signing-config /tmp/signing-config.json --predicate slsa-provenance.json --type slsaprovenance1 --key hashivault://cosign --yes "${IMAGE_DEST}@${IMAGE_DIGEST}"
     - echo "COSIGN-ATTEST-OK (cyclonedx SBOM + slsaprovenance1, SLSA L1, no tlog)"
+
+# --- verify: signature + both attestations by digest; FAILS if anything is missing ---
+cosign-verify:
+  stage: verify
+  image: alpine@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc
+  id_tokens:
+    VAULT_ID_TOKEN:
+      aud: https://vault.lab.local
+  needs:
+    - job: kaniko-build
+      artifacts: true
+    - job: cosign-attest
+      artifacts: false
+  variables:
+    IMAGE_DEST: harbor.lab.local/securepipe/app
+    COSIGN_VERSION: "3.1.4"
+  script:
+    - set -o pipefail
+    # cosign 3.1.4 from the pinned GitHub release, sha256 verified
+    - |
+      apk add --no-cache curl jq >/dev/null
+      curl -fsSLo /tmp/cosign-linux-amd64 "https://github.com/sigstore/cosign/releases/download/v${COSIGN_VERSION}/cosign-linux-amd64"
+      curl -fsSLo /tmp/cosign_checksums.txt "https://github.com/sigstore/cosign/releases/download/v${COSIGN_VERSION}/cosign_checksums.txt"
+      grep " cosign-linux-amd64$" /tmp/cosign_checksums.txt | (cd /tmp && sha256sum -c -)
+      chmod +x /tmp/cosign-linux-amd64 && mv /tmp/cosign-linux-amd64 /usr/local/bin/cosign
+      cosign version
+    # Vault login: id_token -> short-lived token (role gitlab-ci, main only)
+    - |
+      cat > /tmp/login.json <<JSONEOF
+      {"role": "gitlab-ci", "jwt": "$VAULT_ID_TOKEN"}
+      JSONEOF
+    - |
+      VAULT_TOKEN=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt -X POST -H 'Content-Type: application/json' --data-binary @/tmp/login.json https://vault.lab.local/v1/auth/jwt/login | jq -r '.auth.client_token // empty')
+      test -n "$VAULT_TOKEN" || { echo 'VAULT-LOGIN-FAILED'; exit 1; }
+    # Harbor robot creds (pull access for referrers and blobs)
+    - |
+      HARBOR_USER=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt -H "X-Vault-Token: $VAULT_TOKEN" https://vault.lab.local/v1/kv/data/ci/harbor | jq -r '.data.data.robot_user // empty')
+      HARBOR_PASS=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt -H "X-Vault-Token: $VAULT_TOKEN" https://vault.lab.local/v1/kv/data/ci/harbor | jq -r '.data.data.robot_secret // empty')
+      test -n "$HARBOR_USER" && test -n "$HARBOR_PASS" || { echo 'KV-HARBOR-READ-FAILED'; exit 1; }
+    - |
+      mkdir -p /root/.docker
+      cat > /root/.docker/config.json <<JSONEOF
+      {"auths": {"harbor.lab.local": {"auth": "$(printf '%s:%s' "$HARBOR_USER" "$HARBOR_PASS" | base64 | tr -d '\n')"}}}
+      JSONEOF
+    # 1) image signature - live verification through Vault transit (small payload)
+    - |
+      VAULT_ADDR=https://vault.lab.local \
+      VAULT_TOKEN="$VAULT_TOKEN" \
+      VAULT_CACERT=/usr/local/share/ca-certificates/lab-rootCA.crt \
+      SSL_CERT_FILE=/usr/local/share/ca-certificates/lab-rootCA.crt \
+      cosign verify --key hashivault://cosign --insecure-ignore-tlog "${IMAGE_DEST}@${IMAGE_DIGEST}" > /dev/null
+    # 2) attestations - verified locally with the public key exported from Vault.
+    #    Why: verify-attestation --key hashivault:// POSTs the whole DSSE payload to
+    #    transit/verify through the edge proxy; the vault route keeps nginx's
+    #    default 1MB request-body cap, which silently skips the ~1.4MB SBOM DSSE.
+    #    Local verification with the exported key still FAILS hard when a
+    #    signature or attestation is missing or invalid.
+    - |
+      VAULT_ADDR=https://vault.lab.local \
+      VAULT_TOKEN="$VAULT_TOKEN" \
+      VAULT_CACERT=/usr/local/share/ca-certificates/lab-rootCA.crt \
+      cosign public-key --key hashivault://cosign > /tmp/cosign.pub
+      test -s /tmp/cosign.pub
+    - |
+      SSL_CERT_FILE=/usr/local/share/ca-certificates/lab-rootCA.crt \
+      cosign verify-attestation --key /tmp/cosign.pub --insecure-ignore-tlog --type cyclonedx "${IMAGE_DEST}@${IMAGE_DIGEST}" > /tmp/va-sbom.json
+      test -s /tmp/va-sbom.json
+    - |
+      SSL_CERT_FILE=/usr/local/share/ca-certificates/lab-rootCA.crt \
+      cosign verify-attestation --key /tmp/cosign.pub --insecure-ignore-tlog --type slsaprovenance1 "${IMAGE_DEST}@${IMAGE_DIGEST}" > /tmp/va-prov.json
+      test -s /tmp/va-prov.json
+    - echo "COSIGN-VERIFY-OK (signature via Vault transit, SBOM + provenance attestations verified by digest)"
