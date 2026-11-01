@@ -139,7 +139,7 @@ vault-jwt-proof:
     - apk add --no-cache curl jq >/dev/null
     # 1. exchange the GitLab id_token for a short-lived Vault token (role gitlab-ci)
     - |
-      cat > "$CI_PROJECT_DIR/.kaniko-tmp/login.json" <<JSONEOF
+      cat > /tmp/login.json <<JSONEOF
       {"role": "gitlab-ci", "jwt": "$VAULT_ID_TOKEN"}
       JSONEOF
     - |
