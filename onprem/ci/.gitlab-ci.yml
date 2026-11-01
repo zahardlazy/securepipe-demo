@@ -141,7 +141,7 @@ sbom-syft:
     SYFT_VERSION: "1.55.0"
   script:
     - set -o pipefail
-    - apk add --no-cache curl tar >/dev/null
+    - apk add --no-cache curl tar jq >/dev/null
     - |
       curl -fsSL -o /tmp/syft.tar.gz "https://github.com/anchore/syft/releases/download/v${SYFT_VERSION}/syft_1.55.0_linux_amd64.tar.gz"
       tar -xzf /tmp/syft.tar.gz -C /tmp syft
@@ -155,7 +155,6 @@ sbom-syft:
     - |
       VAULT_TOKEN=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt -X POST -H 'Content-Type: application/json' --data-binary @/tmp/login.json https://vault.lab.local/v1/auth/jwt/login | jq -r '.auth.client_token // empty')
       test -n "$VAULT_TOKEN" || { echo 'VAULT-LOGIN-FAILED'; exit 1; }
-    - apk add --no-cache jq >/dev/null
     - |
       HARBOR_USER=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt -H "X-Vault-Token: $VAULT_TOKEN" https://vault.lab.local/v1/kv/data/ci/harbor | jq -r '.data.data.robot_user // empty')
       HARBOR_PASS=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt -H "X-Vault-Token: $VAULT_TOKEN" https://vault.lab.local/v1/kv/data/ci/harbor | jq -r '.data.data.robot_secret // empty')
