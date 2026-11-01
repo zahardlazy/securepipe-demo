@@ -6,6 +6,7 @@ stages:
   - build
   - sbom
   - sign
+  - attest
   - vault-proof
 
 # --- secrets: gitleaks with the repo config and fingerprint baseline ---
@@ -276,3 +277,69 @@ cosign-sign:
       SSL_CERT_FILE=/usr/local/share/ca-certificates/lab-rootCA.crt \
       cosign sign --signing-config /tmp/signing-config.json --key hashivault://cosign --yes "${IMAGE_DEST}@${IMAGE_DIGEST}"
     - echo "COSIGN-SIGN-OK (signature pushed to Harbor, tlog off, no Rekor/Fulcio in lab)"
+
+# --- attest: SBOM (cyclonedx) + provenance (slsaprovenance1, SLSA L1) ---
+# Same empty signing config as the sign job: no Rekor/Fulcio services in the lab.
+cosign-attest:
+  stage: attest
+  image: alpine@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc
+  id_tokens:
+    VAULT_ID_TOKEN:
+      aud: https://vault.lab.local
+  needs:
+    - job: kaniko-build
+      artifacts: true
+    - job: sbom-syft
+      artifacts: true
+  variables:
+    IMAGE_DEST: harbor.lab.local/securepipe/app
+    COSIGN_VERSION: "3.1.4"
+  script:
+    - set -o pipefail
+    - test -s sbom.cdx.json
+    # cosign 3.1.4 from the pinned GitHub release, sha256 verified; empty
+    # signing config (no tlog/Fulcio services in the lab)
+    - |
+      apk add --no-cache curl jq bash >/dev/null
+      curl -fsSLo /tmp/cosign-linux-amd64 "https://github.com/sigstore/cosign/releases/download/v${COSIGN_VERSION}/cosign-linux-amd64"
+      curl -fsSLo /tmp/cosign_checksums.txt "https://github.com/sigstore/cosign/releases/download/v${COSIGN_VERSION}/cosign_checksums.txt"
+      grep " cosign-linux-amd64$" /tmp/cosign_checksums.txt | (cd /tmp && sha256sum -c -)
+      chmod +x /tmp/cosign-linux-amd64 && mv /tmp/cosign-linux-amd64 /usr/local/bin/cosign
+      cosign version
+      cosign signing-config create --out /tmp/signing-config.json
+    # Vault login: id_token -> short-lived token (role gitlab-ci, main only)
+    - |
+      cat > /tmp/login.json <<JSONEOF
+      {"role": "gitlab-ci", "jwt": "$VAULT_ID_TOKEN"}
+      JSONEOF
+    - |
+      VAULT_TOKEN=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt -X POST -H 'Content-Type: application/json' --data-binary @/tmp/login.json https://vault.lab.local/v1/auth/jwt/login | jq -r '.auth.client_token // empty')
+      test -n "$VAULT_TOKEN" || { echo 'VAULT-LOGIN-FAILED'; exit 1; }
+    # Harbor robot creds from Vault KV (registry auth so cosign can push attestations)
+    - |
+      HARBOR_USER=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt -H "X-Vault-Token: $VAULT_TOKEN" https://vault.lab.local/v1/kv/data/ci/harbor | jq -r '.data.data.robot_user // empty')
+      HARBOR_PASS=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt -H "X-Vault-Token: $VAULT_TOKEN" https://vault.lab.local/v1/kv/data/ci/harbor | jq -r '.data.data.robot_secret // empty')
+      test -n "$HARBOR_USER" && test -n "$HARBOR_PASS" || { echo 'KV-HARBOR-READ-FAILED'; exit 1; }
+    - |
+      mkdir -p /root/.docker
+      cat > /root/.docker/config.json <<JSONEOF
+      {"auths": {"harbor.lab.local": {"auth": "$(printf '%s:%s' "$HARBOR_USER" "$HARBOR_PASS" | base64 | tr -d '\n')"}}}
+      JSONEOF
+    # provenance predicate (SLSA v1, honest L1, built from GitLab CI variables)
+    - |
+      bash onprem/ci/scripts/generate_provenance.sh "${IMAGE_DEST}@${IMAGE_DIGEST}" "${CI_JOB_STARTED_AT}"
+      test -s slsa-provenance.json
+    # attest the SBOM (cyclonedx), then the provenance (slsaprovenance1)
+    - |
+      VAULT_ADDR=https://vault.lab.local \
+      VAULT_TOKEN="$VAULT_TOKEN" \
+      VAULT_CACERT=/usr/local/share/ca-certificates/lab-rootCA.crt \
+      SSL_CERT_FILE=/usr/local/share/ca-certificates/lab-rootCA.crt \
+      cosign attest --signing-config /tmp/signing-config.json --predicate sbom.cdx.json --type cyclonedx --key hashivault://cosign --yes "${IMAGE_DEST}@${IMAGE_DIGEST}"
+    - |
+      VAULT_ADDR=https://vault.lab.local \
+      VAULT_TOKEN="$VAULT_TOKEN" \
+      VAULT_CACERT=/usr/local/share/ca-certificates/lab-rootCA.crt \
+      SSL_CERT_FILE=/usr/local/share/ca-certificates/lab-rootCA.crt \
+      cosign attest --signing-config /tmp/signing-config.json --predicate slsa-provenance.json --type slsaprovenance1 --key hashivault://cosign --yes "${IMAGE_DEST}@${IMAGE_DIGEST}"
+    - echo "COSIGN-ATTEST-OK (cyclonedx SBOM + slsaprovenance1, SLSA L1, no tlog)"

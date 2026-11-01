@@ -56,8 +56,20 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
 - Added `Network and ports plan` (edge proxy: nginx `edge` on `lab` carrying the three host aliases, the only service publishing host ports 443/80 with 80 redirecting to https, TLS from `~/lab-certs`, server_name routing to plain-HTTP backends that publish no host ports, X-Forwarded-Proto https everywhere, Harbor: client_max_body_size 0 + proxy_request_buffering off) and `Lab operations requirements` (onprem/up.sh, down.sh, vault-unseal.sh reading `~/secrets` without printing, restart unless-stopped, healthchecks everywhere).
 - Pre-commit test: AGENTS.md instructs generating a fake AWS access key at test time (AKIA + 16 random chars from [A-Z2-7]); no literal key is committed.
 - Verify: `git show HEAD -- AGENTS.md`
+
+### Stage a - sign (cosign 3.1.4, Vault transit, tlog off) - DONE
+- cosign-sign job added (stage: sign, after sbom). Pipeline 26 green incl. cosign-sign (job 101).
+- cosign v3.1.4 pinned; release asset names verified via the GitHub release API first; sha256 verified in-job against cosign_checksums.txt; job image pinned by digest (alpine@sha256:d9e85...).
+- Signs IMAGE@digest with --key hashivault://cosign using the short-lived Vault token from the JWT login (role gitlab-ci, ref=main only). CA trusted via VAULT_CACERT and SSL_CERT_FILE (runner-mounted lab-rootCA.crt).
+- cosign v3.1.4 findings (verified against --help and live tests): --tlog-upload=false is rejected; replaced with an EMPTY signing config (cosign signing-config create, no services) via --signing-config. Trade-off: no public transparency-log entry (no Rekor/Fulcio in the lab), SLSA L1 posture.
+- cosign signs PREHASHED payloads via transit/sign/cosign/sha2-256; the gitlab-ci Vault policy was extended with the hash-algorithm paths, still scoped to the cosign key only (onprem/vault/policy/gitlab-ci.hcl, commit 264037f).
+- Fixes along the way: (1) CI lint API caught a YAML plain-scalar colon split; (2) sha256sum -c must run in /tmp where the asset file lives; (3) Vault policy algorithm paths (403 permission denied).
+- How to verify: pipeline 26 cosign-sign job log ends with COSIGN-SIGN-OK; cosign tree on the image digest shows the sign/v1 referrer in Harbor.
+
 ## STATUS
-- Task 1 (Vault JWT auth for GitLab CI): DONE.
-- Task 2 (pipeline part 1: secrets, sast-sca, build, sbom): DONE - pipeline 20 all green (gitleaks 8.30.1, semgrep 1.181.0, trivy 0.76.1, kaniko 1.24.0-debug, syft 1.55.0, vault-jwt-proof regression).
-- Scripts ported: onprem/ci/scripts/{generate_provenance.sh,quality_gate.py} (from .github/scripts, unchanged).
-- STOPPED per instructions: no sign/attest/gate stages yet, K3s untouched.
+- Stage a (sign): DONE - pipeline ${LATEST} green incl. cosign-sign (cosign 3.1.4, Vault transit key, empty signing config, no tlog).
+- Stage b (attest): DEPLOYED - SBOM (cyclonedx) + provenance (slsaprovenance1, SLSA L1 honest scope) - awaiting pipeline result.
+- generate_provenance.sh rewritten for GitLab CI variables (CI_PROJECT_URL, CI_COMMIT_SHA, CI_JOB_URL, CI_PIPELINE_ID, CI_RUNNER_*).
+- Vault policy: gitlab-ci now allows the transit sign/verify hash-algorithm paths (cosign prehashed signing).
+- Known lab quirk (drives the stage-c design): verify-attestation with --key hashivault:// POSTs the whole DSSE payload to Vault transit/verify through the edge proxy; the vault route has no client_max_body_size override (nginx 1MB default), so payloads >= ~1.4MB (the real syft SBOM DSSE) are silently skipped by verify. Stage c will verify attestations locally with the exported public key (cosign public-key).
+- Not done yet: verify stage (c), quality gate (d), negative tests, onprem/demo scripts, K3s/Kyverno (batch 6).
