@@ -78,10 +78,21 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
 - cosign-verify job (stage: verify) checks, by digest: image signature via Vault transit (hashivault://cosign), then both attestations locally with the public key exported from Vault (cosign public-key). Any missing signature or attestation makes the job FAIL.
 - Rationale for the local-key attestation verification: edge vault-route 1MB body cap (see stage b note); alternative would be raising client_max_body_size on the vault route in the edge config.
 
+
+### Stage c - verify (signature + attestations by digest) - DONE
+- cosign-verify job added (stage: verify, after attest). Pipeline 28 cosign-verify SUCCESS.
+- Verifies by digest: (1) image signature live via Vault transit (--key hashivault://cosign --insecure-ignore-tlog); (2) cyclonedx SBOM attestation; (3) slsaprovenance1 provenance attestation - both locally with the public key exported from Vault (cosign public-key --key hashivault://cosign). Reason for the local-key attestation verification: verify-attestation via hashivault POSTs the whole DSSE payload to transit/verify through the edge proxy; the vault route keeps nginx's default 1MB request-body cap, which silently skips the ~1.4MB SBOM DSSE (see stage b note for the bisection evidence).
+- All three checks exit non-zero when the signature/attestation is missing or invalid, so a skipped sign or attest step fails the verify job.
+- How to verify: pipeline 28 cosign-verify job log ends with COSIGN-VERIFY-OK.
+
+### Stage d - quality gate - DEPLOYED (awaiting pipeline)
+- quality-gate job added (stage: gate, right after sast-sca, BEFORE build/sign). Consumes the semgrep and trivy-fs artifacts and runs the ported onprem/ci/scripts/quality_gate.py with docs/accepted-findings.json as baseline (same script and baseline as the GitHub workflow's Evaluate Quality Gate step).
+- Behaviour: any Trivy CRITICAL finding or any Semgrep ERROR finding not in the baseline fails the pipeline before build and signing; baselined findings pass (with overdue-review warnings).
+
 ## STATUS
 - Stage a (sign): DONE - pipeline 26 green (cosign 3.1.4, Vault transit, empty signing config, no tlog).
-- Stage b (attest): DONE - pipeline ${LATEST} cosign-attest green (SBOM cyclonedx + slsaprovenance1, SLSA L1).
-- Stage c (verify): DEPLOYED - signature via Vault transit + attestations via exported public key; awaiting pipeline result.
+- Stage b (attest): DONE - pipeline 27 green (SBOM cyclonedx + slsaprovenance1, SLSA L1).
+- Stage c (verify): DONE - pipeline ${LATEST} green (signature via Vault transit; attestations via exported public key - edge vault-route 1MB body-cap workaround).
+- Stage d (gate): DEPLOYED - quality-gate job between sast-sca and build; Trivy Critical / new Semgrep ERROR findings fail the pipeline before anything is built or signed.
 - Vault policy: gitlab-ci allows transit sign/verify hash-algorithm paths (cosign prehashed signing).
-- Known lab quirk: edge vault route caps request bodies at nginx 1MB default; big DSSE payloads cannot be verified server-side via hashivault - verified locally with the exported public key instead.
-- Not done yet: quality gate (d), negative tests, onprem/demo scripts, K3s/Kyverno (batch 6).
+- Remaining: negative tests (temp branches, delete after), onprem/demo scripts, K3s/Kyverno (batch 6).

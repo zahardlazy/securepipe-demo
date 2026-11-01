@@ -3,6 +3,7 @@
 stages:
   - secrets
   - sast-sca
+  - gate
   - build
   - sbom
   - sign
@@ -416,3 +417,23 @@ cosign-verify:
       cosign verify-attestation --key /tmp/cosign.pub --insecure-ignore-tlog --type slsaprovenance1 "${IMAGE_DEST}@${IMAGE_DIGEST}" > /tmp/va-prov.json
       test -s /tmp/va-prov.json
     - echo "COSIGN-VERIFY-OK (signature via Vault transit, SBOM + provenance attestations verified by digest)"
+
+# --- gate: security quality gate BEFORE build/sign ---
+# Port of the GitHub workflow "Evaluate Quality Gate" step: same script
+# (onprem/ci/scripts/quality_gate.py), same baseline (docs/accepted-findings.json).
+# Trivy CRITICAL or Semgrep ERROR outside the baseline fails the pipeline, so
+# nothing gets built or signed when the gate fails.
+quality-gate:
+  stage: gate
+  image: python:3.11-slim
+  needs:
+    - job: semgrep
+      artifacts: true
+    - job: trivy-fs
+      artifacts: true
+  script:
+    - set -o pipefail
+    - test -s semgrep-results.json
+    - test -s trivy-results.json
+    - test -s docs/accepted-findings.json
+    - python3 onprem/ci/scripts/quality_gate.py --trivy trivy-results.json --semgrep semgrep-results.json --baseline docs/accepted-findings.json
