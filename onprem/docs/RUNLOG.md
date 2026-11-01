@@ -89,10 +89,25 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
 - quality-gate job added (stage: gate, right after sast-sca, BEFORE build/sign). Consumes the semgrep and trivy-fs artifacts and runs the ported onprem/ci/scripts/quality_gate.py with docs/accepted-findings.json as baseline (same script and baseline as the GitHub workflow's Evaluate Quality Gate step).
 - Behaviour: any Trivy CRITICAL finding or any Semgrep ERROR finding not in the baseline fails the pipeline before build and signing; baselined findings pass (with overdue-review warnings).
 
+
+### Stage d - quality gate - DONE
+- Pipelines 29/30/33/34 fully green incl. quality-gate (stage: gate, right after sast-sca, before build/sign; Trivy CRITICAL or non-baselined Semgrep ERROR findings fail the pipeline before anything is built or signed).
+
+### Negative tests - DONE
+- Test 1 (gate blocks a Critical dependency): temp branch negtest/gate-critical-pin added django==1.11.0 to requirements.txt (pin pre-validated with the pinned trivy 0.76.1 + the repo .trivyignore). Pipeline 31: quality-gate FAILED with 4 Trivy CRITICAL findings (CVE-2019-14234, CVE-2019-19844, CVE-2020-7471, CVE-2025-64459, all django:1.11.0); build/sbom/sign/attest/verify all SKIPPED. Branch deleted afterwards (local + remote).
+- Test 2 (skipped signing fails the verify job), honest iteration:
+  - Attempt 1 (pipeline 32, SKIP_SIGN=1 skipping only cosign-sign): cosign-verify still PASSED. Cause found via cosign tree: the image still carried the two attestation referrers, and cosign v3.1.4  accepts the DSSE attestation envelopes (signed by the same Vault transit key) as satisfiable signatures. Also, making cosign-attest hard-need cosign-sign (commit 3e9d167) blocked creation of a SKIP_SIGN pipeline entirely (GitLab rejects needs on a job that does not exist in the pipeline).
+  - Fix (commit 02a339a): SKIP_SIGN=1 skips BOTH cosign-sign and cosign-attest; cosign-verify keeps an OPTIONAL need on cosign-attest so it still runs. Twin pipelines on 02a339a: pipeline 34 (normal) all green; pipeline 35 (SKIP_SIGN=1) cosign-verify FAILED with "no signatures found" (exit 10). Nothing unsigned can pass the verify gate.
+
+### Demo scripts - onprem/demo/ added
+- demo-gitleaks-precommit.sh: random AKIA key (AKIA + 16 chars [A-Z2-7]), expects the block, cleans up (prints PASS/FAIL).
+- demo-verify.sh: latest green main image; signature via Vault transit + cyclonedx/slsaprovenance1 attestations via the exported public key (prints PASS/FAIL).
+- demo-pipeline-status.sh: prints the last 3 pipelines.
+
 ## STATUS
-- Stage a (sign): DONE - pipeline 26 green (cosign 3.1.4, Vault transit, empty signing config, no tlog).
-- Stage b (attest): DONE - pipeline 27 green (SBOM cyclonedx + slsaprovenance1, SLSA L1).
-- Stage c (verify): DONE - pipeline ${LATEST} green (signature via Vault transit; attestations via exported public key - edge vault-route 1MB body-cap workaround).
-- Stage d (gate): DEPLOYED - quality-gate job between sast-sca and build; Trivy Critical / new Semgrep ERROR findings fail the pipeline before anything is built or signed.
-- Vault policy: gitlab-ci allows transit sign/verify hash-algorithm paths (cosign prehashed signing).
-- Remaining: negative tests (temp branches, delete after), onprem/demo scripts, K3s/Kyverno (batch 6).
+- Stages a-d (sign, attest, verify, gate): DONE - pipelines 29/30/33/34 fully green (gitleaks, semgrep, trivy-fs, quality-gate, kaniko-build, sbom-syft, cosign-sign, cosign-attest, cosign-verify, vault-jwt-proof).
+- Negative tests: DONE - (1) gate blocks a Critical dependency: pipeline 31, temp branch deleted; (2) skipped signing fails verify: pipeline 35 (SKIP_SIGN=1) failed at cosign-verify, twin normal pipeline 34 green.
+- Demo scripts: onprem/demo/ (demo-gitleaks-precommit.sh, demo-verify.sh, demo-pipeline-status.sh).
+- Vault policy: gitlab-ci allows the transit sign/verify hash-algorithm paths (cosign prehashed signing).
+- Known lab quirks: (1) edge vault route caps request bodies at nginx's 1MB default - >=1.4MB DSSE payloads verified locally with the exported public key instead of server-side via hashivault; (2) cosign v3.1.4 `verify` accepts DSSE attestation envelopes as signatures - SKIP_SIGN therefore skips attest too (commit 02a339a).
+- NOT DONE (batch 6): K3s + Kyverno admission control, deploy job, architecture.md / demo-script.md, GitHub draft PR.
