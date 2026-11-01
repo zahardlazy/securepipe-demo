@@ -111,9 +111,7 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
 - demo-verify.sh originally verified with no Harbor credentials, so cosign could not read the signature referrers from the private registry. It now fetches the robot creds from Vault KV (same flow as the CI jobs, parsed via a temp file to avoid nested quoting), builds a temp DOCKER_CONFIG, then verifies the signature via Vault transit and both attestations with the exported public key. Smoke-tested: ALL PASS on the pipeline-38 image.
 
 ## STATUS
-- Stages a-d (sign, attest, verify, gate): DONE - pipelines 29/30/33/34 fully green (gitleaks, semgrep, trivy-fs, quality-gate, kaniko-build, sbom-syft, cosign-sign, cosign-attest, cosign-verify, vault-jwt-proof).
-- Negative tests: DONE - (1) gate blocks a Critical dependency: pipeline 31, temp branch deleted; (2) skipped signing fails verify: pipeline 35 (SKIP_SIGN=1) failed at cosign-verify, twin normal pipeline 34 green.
-- Demo scripts: onprem/demo/ (demo-gitleaks-precommit.sh, demo-verify.sh, demo-pipeline-status.sh).
-- Vault policy: gitlab-ci allows the transit sign/verify hash-algorithm paths (cosign prehashed signing).
-- Known lab quirks: (1) edge vault route caps request bodies at nginx's 1MB default - >=1.4MB DSSE payloads verified locally with the exported public key instead of server-side via hashivault; (2) cosign v3.1.4 'verify' accepts DSSE attestation envelopes as signatures - SKIP_SIGN therefore skips attest too (commit 02a339a).
-- NOT DONE (batch 6): K3s + Kyverno admission control, deploy job, architecture.md / demo-script.md, GitHub draft PR.
+- Batch 6 recap: stages a-d, negative tests, demo scripts DONE (pipelines 29-39 green on main; latest #39 all 10 jobs success).
+- Batch 7, Task 0 (housekeeping): DONE - main pipeline #39 confirmed green; vault edge route 16m + task0-edge-vault-test.sh ALL PASS (output in onprem/docs/task0-edge-vault-test-output.txt); root PAT rotated to 30-day token (id=2, expires 2026-12-01, rails-runner fallback), old PAT id=1 revoked (401 confirmed).
+- Known lab quirks: (1) GitLab 19.5.3 PAT-create API broken (404 on POST /personal_access_tokens; 400 "scopes does not have a valid value" on POST /user/personal_access_tokens) - use gitlab-rails runner; (2) cosign v3.1.4 'verify' accepts DSSE attestation envelopes as signatures (SKIP_SIGN skips attest too, commit 02a339a); (3) old 1MB vault-route body cap FIXED (16m since batch 7 task 0).
+- NOT DONE (batch 7): Task 1 k3d cluster; Task 2 Kyverno; Task 3 demo-kyverno.sh; Task 4 deploy job. (architecture.md / demo-script.md intentionally not written this batch; no GitHub draft PR.)
