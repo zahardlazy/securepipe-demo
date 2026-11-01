@@ -3,6 +3,7 @@
 stages:
   - secrets
   - sast-sca
+  - build
   - vault-proof
 
 # --- secrets: gitleaks with the repo config and fingerprint baseline ---
@@ -79,6 +80,53 @@ trivy-fs:
     key: trivy-cache
     paths:
       - .trivy-cache
+
+# --- build: Kaniko pushes harbor.lab.local/securepipe/app (creds from Vault KV) ---
+kaniko-build:
+  stage: build
+  image:
+    name: gcr.io/kaniko-project/executor:v1.24.0-debug
+    entrypoint: [""]
+  id_tokens:
+    VAULT_ID_TOKEN:
+      aud: https://vault.lab.local
+  variables:
+    IMAGE_DEST: harbor.lab.local/securepipe/app
+  script:
+    - set -o pipefail
+    # Kaniko registry TLS: lab CA into kaniko's per-registry certs.d and its bundle
+    - |
+      mkdir -p /kaniko/.docker/certs.d/harbor.lab.local
+      cp /usr/local/share/ca-certificates/lab-rootCA.crt /kaniko/.docker/certs.d/harbor.lab.local/ca.crt
+      cat /usr/local/share/ca-certificates/lab-rootCA.crt >> /kaniko/ssl/certs/ca-certificates.crt
+    # Vault login (id_token -> short-lived token), then read the Harbor robot creds
+    - |
+      cat > /tmp/login.json <<JSONEOF
+      {"role": "gitlab-ci", "jwt": "$VAULT_ID_TOKEN"}
+      JSONEOF
+    - |
+      VAULT_TOKEN=$(wget -q -O - --header='Content-Type: application/json' --post-file=/tmp/login.json https://vault.lab.local/v1/auth/jwt/login | sed -n 's/.*"client_token":"\([^"]*\)".*/\1/p')
+      test -n "$VAULT_TOKEN" || { echo 'VAULT-LOGIN-FAILED'; exit 1; }
+    - |
+      KV_JSON=$(wget -q -O - --header="X-Vault-Token: $VAULT_TOKEN" https://vault.lab.local/v1/kv/data/ci/harbor)
+      HARBOR_USER=$(printf '%s' "$KV_JSON" | sed -n 's/.*"robot_user":"\([^"]*\)".*/\1/p')
+      HARBOR_PASS=$(printf '%s' "$KV_JSON" | sed -n 's/.*"robot_secret":"\([^"]*\)".*/\1/p')
+      test -n "$HARBOR_USER" && test -n "$HARBOR_PASS" || { echo 'KV-HARBOR-READ-FAILED'; exit 1; }
+    # docker auth config for kaniko (secret never echoed)
+    - |
+      cat > /kaniko/.docker/config.json <<JSONEOF
+      {"auths": {"harbor.lab.local": {"auth": "$(printf '%s:%s' "$HARBOR_USER" "$HARBOR_PASS" | base64 | tr -d '\n')"}}}
+      JSONEOF
+    # build + push by tag, digest captured for the dotenv artifact
+    - |
+      /kaniko/executor --context "$CI_PROJECT_DIR" --dockerfile "$CI_PROJECT_DIR/Dockerfile" --destination "$IMAGE_DEST:$CI_COMMIT_SHORT_SHA" --digest-file /tmp/image-digest
+    - test -s /tmp/image-digest
+    - |
+      echo "IMAGE_DIGEST=$(cat /tmp/image-digest)" > "$CI_PROJECT_DIR/build.env"
+    - cat "$CI_PROJECT_DIR/build.env"
+  artifacts:
+    reports:
+      dotenv: build.env
 
 # --- Task 1 proof job (kept green as the JWT regression check) ---
 vault-jwt-proof:
