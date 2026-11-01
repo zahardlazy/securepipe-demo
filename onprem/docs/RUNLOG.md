@@ -60,3 +60,11 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
 - Task 1 (Vault JWT auth for GitLab CI): DONE.
 - Task 2 part 1 (secrets + sast-sca stages): DONE - pipeline 15 on main all green (gitleaks 8.30.1, semgrep 1.181.0, trivy 0.76.1, vault-jwt-proof).
 - Next: Task 2c - build stage (Kaniko -> harbor.lab.local/securepipe/app, CA trusted in Kaniko, creds from Vault KV, IMAGE_DIGEST dotenv artifact), then Task 2d - sbom (syft CycloneDX by digest).
+
+## Task 2 (part 2) - build stage green on main (2026-11-01)
+- Stage `build` (job `kaniko-build`, image gcr.io/kaniko-project/executor:v1.24.0-debug, tag verified to exist before pinning): builds the repo Dockerfile and pushes `harbor.lab.local/securepipe/app:$CI_COMMIT_SHORT_SHA` through edge with the lab CA trusted inside Kaniko (`/kaniko/.docker/certs.d/harbor.lab.local/ca.crt` + appended to `/kaniko/ssl/certs/ca-certificates.crt`).
+- Credentials: the job logs in to Vault with its id_token (role gitlab-ci), reads the Harbor robot user/secret from `kv/data/ci/harbor`, writes `/kaniko/.docker/config.json` (secret never echoed), then runs the executor with `--digest-file`; `IMAGE_DIGEST` is exported via the `build.env` dotenv artifact (`artifacts:reports:dotenv`).
+- Kaniko image has no writable `/tmp`: job-local temp files go to `$CI_PROJECT_DIR/.kaniko-tmp/` (mkdir first).
+- Regression caught and fixed: an earlier patch script used a GLOBAL replace that also rewrote the vault-proof job's login.json path to `.kaniko-tmp` (dir never created there -> job failed). Restored `/tmp` for the vault-proof section only.
+- Result: pipeline 18 all green (gitleaks, semgrep, trivy-fs, kaniko-build, vault-jwt-proof). Harbor `securepipe/app` now holds tag `aea06325` (digest sha256:2cf671530b16...) and tag `42bf4cb4` (digest sha256:6ddecd2d5716...) - verified via the Harbor API (repository name URL-encoded as `app`).
+- Verify: pipelines on main in the GitLab UI; Harbor UI https://harbor.lab.local/harbor/projects/securepipe/repositories.
