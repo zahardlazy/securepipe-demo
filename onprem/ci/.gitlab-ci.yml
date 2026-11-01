@@ -5,6 +5,7 @@ stages:
   - sast-sca
   - build
   - sbom
+  - sign
   - vault-proof
 
 # --- secrets: gitleaks with the repo config and fingerprint baseline ---
@@ -219,3 +220,57 @@ vault-jwt-proof:
       KV_USER=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt -H "X-Vault-Token: $VAULT_TOKEN" https://vault.lab.local/v1/kv/data/ci/harbor | jq -r 'if .data and .data.data then .data.data.robot_user else "" end')
     - test -n "$KV_USER"
     - echo "KV-HARBOR-READ-OK (values masked)"
+
+# --- sign: cosign 3.1.4 signs the image by digest with the Vault transit key ---
+# No public Rekor/Fulcio in the lab: --tlog-upload=false on sign (flag verified
+# against the pinned 3.1.4 --help); verify ignores tlog (stage c). Trade-off:
+# no public transparency-log entry; SLSA L1 posture.
+cosign-sign:
+  stage: sign
+  image: alpine@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc
+  id_tokens:
+    VAULT_ID_TOKEN:
+      aud: https://vault.lab.local
+  needs:
+    - job: kaniko-build
+      artifacts: true
+  variables:
+    IMAGE_DEST: harbor.lab.local/securepipe/app
+    COSIGN_VERSION: "3.1.4"
+  script:
+    - set -o pipefail
+    # cosign 3.1.4 from the pinned GitHub release, sha256 verified
+    - |
+      apk add --no-cache curl jq >/dev/null
+      curl -fsSLo /tmp/cosign "https://github.com/sigstore/cosign/releases/download/v${COSIGN_VERSION}/cosign-linux-amd64"
+      curl -fsSLo /tmp/cosign_checksums.txt "https://github.com/sigstore/cosign/releases/download/v${COSIGN_VERSION}/cosign_checksums.txt"
+      grep " cosign-linux-amd64$" /tmp/cosign_checksums.txt | sha256sum -c -
+      chmod +x /tmp/cosign && mv /tmp/cosign /usr/local/bin/cosign
+      cosign version
+    # Vault login: id_token -> short-lived token (role gitlab-ci, main only)
+    - |
+      cat > /tmp/login.json <<JSONEOF
+      {"role": "gitlab-ci", "jwt": "$VAULT_ID_TOKEN"}
+      JSONEOF
+    - |
+      VAULT_TOKEN=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt -X POST -H 'Content-Type: application/json' --data-binary @/tmp/login.json https://vault.lab.local/v1/auth/jwt/login | jq -r '.auth.client_token // empty')
+      test -n "$VAULT_TOKEN" || { echo 'VAULT-LOGIN-FAILED'; exit 1; }
+    # Harbor robot creds from Vault KV (registry auth so cosign can push the signature)
+    - |
+      HARBOR_USER=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt -H "X-Vault-Token: $VAULT_TOKEN" https://vault.lab.local/v1/kv/data/ci/harbor | jq -r '.data.data.robot_user // empty')
+      HARBOR_PASS=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt -H "X-Vault-Token: $VAULT_TOKEN" https://vault.lab.local/v1/kv/data/ci/harbor | jq -r '.data.data.robot_secret // empty')
+      test -n "$HARBOR_USER" && test -n "$HARBOR_PASS" || { echo 'KV-HARBOR-READ-FAILED'; exit 1; }
+    - |
+      mkdir -p /root/.docker
+      cat > /root/.docker/config.json <<JSONEOF
+      {"auths": {"harbor.lab.local": {"auth": "$(printf '%s:%s' "$HARBOR_USER" "$HARBOR_PASS" | base64 | tr -d '\n')"}}}
+      JSONEOF
+    # sign IMAGE@digest with the Vault transit key (tlog off: no Rekor in the lab)
+    - test -n "$IMAGE_DIGEST"
+    - |
+      VAULT_ADDR=https://vault.lab.local \
+      VAULT_TOKEN="$VAULT_TOKEN" \
+      VAULT_CACERT=/usr/local/share/ca-certificates/lab-rootCA.crt \
+      SSL_CERT_FILE=/usr/local/share/ca-certificates/lab-rootCA.crt \
+      cosign sign --key hashivault://cosign --tlog-upload=false --yes "${IMAGE_DEST}@${IMAGE_DIGEST}"
+    - echo "COSIGN-SIGN-OK (signature pushed to Harbor, tlog off, no Rekor/Fulcio in lab)"
