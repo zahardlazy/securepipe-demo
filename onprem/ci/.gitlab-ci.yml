@@ -231,6 +231,13 @@ vault-jwt-proof:
 # entry; SLSA L1 posture.
 cosign-sign:
   stage: sign
+  rules:
+    # Negative-test switch (batch 5): a MANUAL pipeline run with SKIP_SIGN=1
+    # skips this job; cosign-verify then fails on the missing signature.
+    # Normal runs (variable unset) are unaffected - nothing unsigned passes.
+    - if: '$SKIP_SIGN == "1"'
+      when: never
+    - when: on_success
   image: alpine@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc
   id_tokens:
     VAULT_ID_TOKEN:
