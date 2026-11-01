@@ -96,16 +96,16 @@ kaniko-build:
     - set -o pipefail
     # Kaniko registry TLS: lab CA into kaniko's per-registry certs.d and its bundle
     - |
-      mkdir -p /kaniko/.docker/certs.d/harbor.lab.local
+      mkdir -p /kaniko/.docker/certs.d/harbor.lab.local "$CI_PROJECT_DIR/.kaniko-tmp"
       cp /usr/local/share/ca-certificates/lab-rootCA.crt /kaniko/.docker/certs.d/harbor.lab.local/ca.crt
       cat /usr/local/share/ca-certificates/lab-rootCA.crt >> /kaniko/ssl/certs/ca-certificates.crt
     # Vault login (id_token -> short-lived token), then read the Harbor robot creds
     - |
-      cat > /tmp/login.json <<JSONEOF
+      cat > "$CI_PROJECT_DIR/.kaniko-tmp/login.json" <<JSONEOF
       {"role": "gitlab-ci", "jwt": "$VAULT_ID_TOKEN"}
       JSONEOF
     - |
-      VAULT_TOKEN=$(wget -q -O - --header='Content-Type: application/json' --post-file=/tmp/login.json https://vault.lab.local/v1/auth/jwt/login | sed -n 's/.*"client_token":"\([^"]*\)".*/\1/p')
+      VAULT_TOKEN=$(wget -q -O - --header='Content-Type: application/json' --post-file="$CI_PROJECT_DIR/.kaniko-tmp/login.json" https://vault.lab.local/v1/auth/jwt/login | sed -n 's/.*"client_token":"\([^"]*\)".*/\1/p')
       test -n "$VAULT_TOKEN" || { echo 'VAULT-LOGIN-FAILED'; exit 1; }
     - |
       KV_JSON=$(wget -q -O - --header="X-Vault-Token: $VAULT_TOKEN" https://vault.lab.local/v1/kv/data/ci/harbor)
@@ -119,10 +119,10 @@ kaniko-build:
       JSONEOF
     # build + push by tag, digest captured for the dotenv artifact
     - |
-      /kaniko/executor --context "$CI_PROJECT_DIR" --dockerfile "$CI_PROJECT_DIR/Dockerfile" --destination "$IMAGE_DEST:$CI_COMMIT_SHORT_SHA" --digest-file /tmp/image-digest
-    - test -s /tmp/image-digest
+      /kaniko/executor --context "$CI_PROJECT_DIR" --dockerfile "$CI_PROJECT_DIR/Dockerfile" --destination "$IMAGE_DEST:$CI_COMMIT_SHORT_SHA" --digest-file "$CI_PROJECT_DIR/.kaniko-tmp/image-digest"
+    - test -s "$CI_PROJECT_DIR/.kaniko-tmp/image-digest"
     - |
-      echo "IMAGE_DIGEST=$(cat /tmp/image-digest)" > "$CI_PROJECT_DIR/build.env"
+      echo "IMAGE_DIGEST=$(cat "$CI_PROJECT_DIR/.kaniko-tmp/image-digest")" > "$CI_PROJECT_DIR/build.env"
     - cat "$CI_PROJECT_DIR/build.env"
   artifacts:
     reports:
@@ -139,7 +139,7 @@ vault-jwt-proof:
     - apk add --no-cache curl jq >/dev/null
     # 1. exchange the GitLab id_token for a short-lived Vault token (role gitlab-ci)
     - |
-      cat > /tmp/login.json <<JSONEOF
+      cat > "$CI_PROJECT_DIR/.kaniko-tmp/login.json" <<JSONEOF
       {"role": "gitlab-ci", "jwt": "$VAULT_ID_TOKEN"}
       JSONEOF
     - |
