@@ -104,6 +104,9 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
 - demo-verify.sh: latest green main image; signature via Vault transit + cyclonedx/slsaprovenance1 attestations via the exported public key (prints PASS/FAIL).
 - demo-pipeline-status.sh: prints the last 3 pipelines.
 
+### Demo script fix - gitleaks demo scans STAGED content
+- demo-gitleaks-precommit.sh originally ran a plain history scan; an untracked scratch file is invisible to it (the demo falsely printed FAIL). Now it stages the file first and runs gitleaks git --staged - same semantics as a pre-commit hook. gitleaks 8.30.1 (same pin as CI) is installed to ~/.local/bin on the host for the demo.
+
 ## STATUS
 - Stages a-d (sign, attest, verify, gate): DONE - pipelines 29/30/33/34 fully green (gitleaks, semgrep, trivy-fs, quality-gate, kaniko-build, sbom-syft, cosign-sign, cosign-attest, cosign-verify, vault-jwt-proof).
 - Negative tests: DONE - (1) gate blocks a Critical dependency: pipeline 31, temp branch deleted; (2) skipped signing fails verify: pipeline 35 (SKIP_SIGN=1) failed at cosign-verify, twin normal pipeline 34 green.

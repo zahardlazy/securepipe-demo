@@ -19,9 +19,9 @@ if [ -x .git/hooks/pre-commit ]; then
   fi
   echo "PASS: pre-commit blocked the commit with a random AKIA key"
 else
-  if gitleaks git . -c .gitleaks.toml --no-banner --redact --exit-code 1 >/dev/null 2>&1; then
+  if gitleaks git --staged -c .gitleaks.toml --no-banner --redact --exit-code 1 >/dev/null 2>&1; then
     echo "FAIL: gitleaks did not detect the random AKIA key"
     exit 1
   fi
-  echo "PASS: gitleaks detected the random AKIA key (direct scan; no pre-commit hook installed)"
+  echo "PASS: gitleaks detected the random AKIA key in the staged content (no pre-commit hook installed)"
 fi
