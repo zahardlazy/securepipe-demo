@@ -300,6 +300,8 @@ cosign-attest:
       artifacts: true
     - job: sbom-syft
       artifacts: true
+    - job: cosign-sign
+      artifacts: false
   variables:
     IMAGE_DEST: harbor.lab.local/securepipe/app
     COSIGN_VERSION: "3.1.4"
@@ -365,6 +367,7 @@ cosign-verify:
       artifacts: true
     - job: cosign-attest
       artifacts: false
+      optional: true
   variables:
     IMAGE_DEST: harbor.lab.local/securepipe/app
     COSIGN_VERSION: "3.1.4"
