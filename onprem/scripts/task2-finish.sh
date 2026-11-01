@@ -1,50 +1,37 @@
 #!/usr/bin/env bash
-# Task 2 finish: RUNLOG entry, STATUS refresh (incl. manual steps), commit.
+# Task 2 finish: RUNLOG (sbom + pipeline summary), port .github/scripts to
+# onprem/ci/scripts, STATUS refresh, commit.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+[ "$(git branch --show-current)" = "onprem/shift" ] || { echo "ERROR: wrong branch" >&2; exit 1; }
 
-BRANCH="$(git branch --show-current)"
-[ "$BRANCH" = "onprem/shift" ] || { echo "ERROR: wrong branch $BRANCH" >&2; exit 1; }
-
-# sanity: password file present (NEVER print its contents)
-docker exec gitlab ls -la /etc/gitlab/initial_root_password
-
-printf '\n## Task 2 - GitLab CE behind edge (%s)\n' "$(date +%F)" >> onprem/docs/RUNLOG.md
+printf '\n## Task 2 (part 3) - sbom stage green; pipeline part 1 complete (%s)\n' "$(date +%F)" >> onprem/docs/RUNLOG.md
 cat >> onprem/docs/RUNLOG.md <<'EOF'
-- Replaced the dummy `gitlab` service with real GitLab CE (`gitlab/gitlab-ce:latest`, digest sha256:6863d156a1a4, 6.08 GB) in `onprem/compose/compose.yaml`. Plain HTTP inside `lab`; TLS terminates at `edge`; no published host ports; SSH not exposed; `restart: unless-stopped`; healthcheck `curl -sf http://localhost:80/-/health` (start_period 420s). Volumes: `lab_gitlab-config`, `lab_gitlab-logs`, `lab_gitlab-data`.
-- Omnibus config (GITLAB_OMNIBUS_CONFIG): `external_url https://gitlab.lab.local`, nginx listen 80 / listen_https false / no http->https redirect inside, letsencrypt off, registry disabled, prometheus monitoring off, puma 2 workers, sidekiq concurrency 5, postgresql shared_buffers 256MB, MALLOC_ARENA_MAX=2, trusted_proxies=172.18.0.0/16.
-- `up.sh` updated: health wait up to 150 x 4s (GitLab first boot is slow).
-- CRITICAL LAB FINDING: the WSL2 instance shuts down ~60s after the last WSL session closes (systemd services do not keep the VM alive). Every shutdown killed the containers mid-boot; `restart: unless-stopped` brought them back on the next boot, so GitLab never finished booting between short sessions (502 from edge, runsv not running inside).
-  - Fix for agent sessions: a background keep-alive session (`wsl -d Ubuntu-24.04 -- bash -lc 'sleep 7200'`) holds the VM open.
-  - Human note: keep at least one WSL terminal open (e.g. run `wsl -d Ubuntu-24.04` and leave it) whenever you use the lab from the browser, or containers will stop ~1 min after you close everything.
-- Acceptance `task2-gitlab-test.sh` PASSED: container on `lab` -> `https://gitlab.lab.local/` (CA trusted, no -k) -> `CODE=200` + GitLab page; WSL host -> same via `curl --cacert ~/lab-certs/lab-rootCA.pem` -> `CODE=200` + GitLab page. `/-/health` through edge returns 404 on this GitLab version (restricted externally; the in-container localhost healthcheck passes and the container reports healthy).
-- Initial root password file verified present at `/etc/gitlab/initial_root_password` inside the gitlab container (contents never printed).
-- Verify: `bash ~/securepipe-demo/onprem/scripts/task2-gitlab-test.sh`
+- Stage `sbom` (job `sbom-syft`, image alpine:3.20): syft **1.55.0** from the pinned release tarball `syft_1.55.0_linux_amd64.tar.gz` (asset name verified via the release API first - lesson from the trivy 0.62.1 incident). Scans the pushed image BY DIGEST (`${IMAGE_DEST}@${IMAGE_DIGEST}` from the kaniko-build dotenv artifact) and emits CycloneDX JSON (`sbom.cdx.json`, asserted non-empty, artifact 1 day).
+- Harbor auth for syft: same Vault JWT flow as the build job (id_tokens -> /v1/auth/jwt/login -> kv/data/ci/harbor robot creds, secret never echoed), docker-style auth file for the private registry pull, lab CA trusted via the mounted `/usr/local/share/ca-certificates/lab-rootCA.crt`.
+- sbom iterations: (1) lint caught a colon+space plain-scalar YAML break BEFORE pushing (no wasted pipeline); (2) `jq: not found` - jq was installed after first use; moved into the first `apk add`.
+- RESULT: pipeline 20 on main all green - `gitleaks`, `semgrep`, `trivy-fs`, `kaniko-build`, `sbom-syft`, `vault-jwt-proof`. The requested pipeline part 1 (stages secrets, sast-sca, build, sbom) is COMPLETE and reproducible from `onprem/ci/.gitlab-ci.yml`.
+- Ported `.github/scripts/generate_provenance.sh` and `quality_gate.py` to `onprem/ci/scripts/` unchanged (for the later sign/attest/gate stages; .github untouched).
+- Verify: GitLab UI pipelines on main; `bash onprem/scripts/poll-pipeline.sh` polls the local-HEAD pipeline via the API; artifacts (gitleaks/semgrep/trivy/sbom reports) downloadable from each job page.
 EOF
+
+mkdir -p onprem/ci/scripts
+cp .github/scripts/generate_provenance.sh onprem/ci/scripts/generate_provenance.sh
+cp .github/scripts/quality_gate.py onprem/ci/scripts/quality_gate.py
+chmod +x onprem/ci/scripts/generate_provenance.sh
+ls -la onprem/ci/scripts/
 
 sed -i '/^## STATUS$/,$d' onprem/docs/RUNLOG.md
 cat >> onprem/docs/RUNLOG.md <<'EOF'
 ## STATUS
-- Task 0 (amend AGENTS.md): DONE.
-- Task 1 (edge + lab wiring, dummy proof): DONE.
-- Task 2 (GitLab CE behind edge): DONE - healthy, TLS via edge proven (no -k). MANUAL STEPS for the human below.
-- Next: Task 3 - Harbor behind edge (project securepipe, robot account, docker login/push/pull test from a container on lab with CA trusted).
-
-### MANUAL STEPS (human) - GitLab first login
-1. Get the initial root password (valid ~24h after first boot; first boot 2026-11-01 ~01:21 CST):
-   wsl -d Ubuntu-24.04 -- bash -lc 'docker exec gitlab cat /etc/gitlab/initial_root_password'
-   (I verified the file exists; I have not read or printed it.)
-2. Browse to https://gitlab.lab.local (Windows: CA already trusted, hosts already maps the name). Log in as user `root` with that password.
-3. CHANGE the root password immediately when prompted (or: avatar -> Edit profile -> Password).
-4. Runner registration token (needed later for the CI runner): GitLab 18.x has no global registration token; create one in the UI:
-   - Instance runner: Admin Area -> CI/CD -> Runners -> New runner, OR
-   - Project runner: Project -> Settings -> CI/CD -> Runners -> New project runner.
-   Copy the `glrt-...` authentication token and keep it for the runner task.
-5. Keep-alive reminder: keep a WSL terminal open while using the lab (see Task 2 finding above).
+- Task 1 (Vault JWT auth for GitLab CI): DONE.
+- Task 2 (pipeline part 1: secrets, sast-sca, build, sbom): DONE - pipeline 20 all green (gitleaks 8.30.1, semgrep 1.181.0, trivy 0.76.1, kaniko 1.24.0-debug, syft 1.55.0, vault-jwt-proof regression).
+- Scripts ported: onprem/ci/scripts/{generate_provenance.sh,quality_gate.py} (from .github/scripts, unchanged).
+- STOPPED per instructions: no sign/attest/gate stages yet, K3s untouched.
 EOF
 
-git add onprem/compose/compose.yaml onprem/up.sh onprem/scripts/task2-gitlab-test.sh onprem/scripts/task2-finish.sh onprem/docs/RUNLOG.md
-git commit -m "Task 2: GitLab CE behind edge (tuned, healthy) + WSL idle-shutdown finding + manual first-login steps"
-git --no-pager log --oneline -2
+git add onprem/ci/.gitlab-ci.yml onprem/ci/scripts onprem/docs/RUNLOG.md onprem/scripts/task2-part1-finish.sh
+git commit -m "Task 2 complete: sbom stage green (syft 1.55.0 CycloneDX by digest) + port CI scripts"
+git --no-pager log --oneline -3
 git status --short
 echo TASK2-DONE
