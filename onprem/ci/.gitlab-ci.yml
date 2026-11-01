@@ -4,6 +4,7 @@ stages:
   - secrets
   - sast-sca
   - build
+  - sbom
   - vault-proof
 
 # --- secrets: gitleaks with the repo config and fingerprint baseline ---
@@ -127,6 +128,54 @@ kaniko-build:
   artifacts:
     reports:
       dotenv: build.env
+
+# --- sbom: syft CycloneDX JSON for the image by digest ---
+sbom-syft:
+  stage: sbom
+  image: alpine:3.20
+  id_tokens:
+    VAULT_ID_TOKEN:
+      aud: https://vault.lab.local
+  variables:
+    IMAGE_DEST: harbor.lab.local/securepipe/app
+    SYFT_VERSION: "1.55.0"
+  script:
+    - set -o pipefail
+    - apk add --no-cache curl tar >/dev/null
+    - |
+      curl -fsSL -o /tmp/syft.tar.gz "https://github.com/anchore/syft/releases/download/v${SYFT_VERSION}/syft_1.55.0_linux_amd64.tar.gz"
+      tar -xzf /tmp/syft.tar.gz -C /tmp syft
+      mv /tmp/syft /usr/local/bin/syft
+      syft version
+    # Vault login + read the Harbor robot creds (same flow as the build job)
+    - |
+      cat > /tmp/login.json <<JSONEOF
+      {"role": "gitlab-ci", "jwt": "$VAULT_ID_TOKEN"}
+      JSONEOF
+    - |
+      VAULT_TOKEN=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt -X POST -H 'Content-Type: application/json' --data-binary @/tmp/login.json https://vault.lab.local/v1/auth/jwt/login | jq -r '.auth.client_token // empty')
+      test -n "$VAULT_TOKEN" || { echo 'VAULT-LOGIN-FAILED'; exit 1; }
+    - apk add --no-cache jq >/dev/null
+    - |
+      HARBOR_USER=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt -H "X-Vault-Token: $VAULT_TOKEN" https://vault.lab.local/v1/kv/data/ci/harbor | jq -r '.data.data.robot_user // empty')
+      HARBOR_PASS=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt -H "X-Vault-Token: $VAULT_TOKEN" https://vault.lab.local/v1/kv/data/ci/harbor | jq -r '.data.data.robot_secret // empty')
+      test -n "$HARBOR_USER" && test -n "$HARBOR_PASS" || { echo 'KV-HARBOR-READ-FAILED'; exit 1; }
+    # pull the image by digest and scan with syft
+    - |
+      mkdir -p /tmp/syft-auth
+      cat > /tmp/syft-auth/auth.json <<JSONEOF
+      {"auths": {"harbor.lab.local": {"auth": "$(printf '%s:%s' "$HARBOR_USER" "$HARBOR_PASS" | base64 | tr -d '\n')"}}}
+      JSONEOF
+    - |
+      REGISTRY_AUTH_FILE=/tmp/syft-auth/auth.json syft "${IMAGE_DEST}@${IMAGE_DIGEST}" -o cyclonedx-json > sbom.cdx.json
+    - test -s sbom.cdx.json
+    - |
+      echo "SBOM bytes: $(wc -c < sbom.cdx.json)"
+  artifacts:
+    when: always
+    expire_in: 1 day
+    paths:
+      - sbom.cdx.json
 
 # --- Task 1 proof job (kept green as the JWT regression check) ---
 vault-jwt-proof:
