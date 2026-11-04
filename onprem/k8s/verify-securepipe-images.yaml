@@ -28,6 +28,8 @@ spec:
           imageRegistryCredentials:
             secrets:
               - kyverno-harbor-robot
+          type: SigstoreBundle
+          cosignOCI11: true
           required: true
           mutateDigest: true
           verifyDigest: true

@@ -1,0 +1,43 @@
+=== Kyverno admission demo 2026-11-04T07:06:51Z ===
+cluster: k3d securepipe, namespace securepipe-app, policies in Enforce mode
+signed image under test: harbor.lab.local/securepipe/app@sha256:a97b565a217b21d265ad32aa826a0e610a62d980e3f46ce3c0ddd22ea28306bc (pipeline 43)
+
+--- Case 1: signed image@digest (latest main pipeline) in namespace securepipe-app ---
+PASS: Case 1: pod task3-signed admitted and Running with the signed image@digest
+
+--- Case 2: unsigned image pushed by hand to harbor.lab.local/securepipe/ ---
+pushed unsigned: harbor.lab.local/securepipe/task3-unsigned:test (source digest sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662)
+kubectl output: Error from server: admission webhook "mutate.kyverno.svc-fail" denied the request: 
+
+resource Pod/securepipe-app/task3-unsigned was blocked due to the following policies 
+
+verify-securepipe-images:
+  verify-signature-and-required-attestations: 'failed to verify image harbor.lab.local/securepipe/task3-unsigned:test: .attestors[0].entries[0].keys: sigstore bundle verification failed: no matching signatures found'
+PASS: Case 2: unsigned image DENIED at admission (verify-securepipe-images)
+
+--- Case 3: tag repointed to an unsigned digest ---
+tag task3-repoint pushed pointing at signed digest sha256:a97b565a217b21d265ad32aa826a0e610a62d980e3f46ce3c0ddd22ea28306bc
+tag task3-repoint repointed to unsigned digest sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662 and pushed
+kubectl output: Error from server: admission webhook "mutate.kyverno.svc-fail" denied the request: 
+
+resource Pod/securepipe-app/task3-repoint was blocked due to the following policies 
+
+verify-securepipe-images:
+  verify-signature-and-required-attestations: 'failed to verify image harbor.lab.local/securepipe/app:task3-repoint: .attestors[0].entries[0].keys: sigstore bundle verification failed: no matching signatures found'
+PASS: Case 3: repointed tag DENIED at admission (mutateDigest resolved the tag to the unsigned digest)
+
+--- Case 4: image from docker.io ---
+kubectl output: Error from server: admission webhook "validate.kyverno.svc-fail" denied the request: 
+
+resource Pod/securepipe-app/task3-dockerio was blocked due to the following policies 
+
+restrict-image-registries-securepipe-app:
+  only-harbor-securepipe-registry: 'validation failure: validation error: Only images from harbor.lab.local/securepipe/* are allowed in namespace securepipe-app. rule only-harbor-securepipe-registry failed at path /image/'
+PASS: Case 4: docker.io image DENIED at admission (restrict-image-registries-securepipe-app)
+
+--- Cleanup ---
+test pods deleted (remaining in ns: 0)
+harbor delete projects/securepipe/repositories/task3-unsigned -> HTTP 200
+harbor delete projects/securepipe/repositories/app/artifacts/task3-repoint -> HTTP 200
+
+=== RESULT: 4 passed, 0 failed ===
