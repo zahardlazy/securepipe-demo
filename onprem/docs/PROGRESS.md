@@ -28,3 +28,11 @@
 - Clone as dev1 (PAT via http.extraheader at clone time, NOT stored in remote URL) -> ~/dev1/securepipe-demo; http.sslCAInfo=lab CA set in the clone config; git identity dev1 <dev1@lab.local>.
 - pre-commit 4.2.0 installed user-local in ~/.venvs/pre-commit (bootstrap: venv --without-pip + get-pip pip==25.2, host has no python3-venv/pip); symlinked ~/.local/bin/pre-commit. gitleaks 8.30.1 already at ~/.local/bin (on PATH via ~/.profile).
 - Hook installed (.git/hooks/pre-commit). Selftest: fresh fake AKIA key commit BLOCKED (gitleaks aws-access-token, redacted output), normal commit PASSED, no blocked commit in history. 3/3 PASS.
+
+
+### Task 2 - cluster GUIs: DONE (2026-11-06)
+- helm 3.16.4 installed user-local (~/.local/bin, get.helm.sh tarball, sha256 verified).
+- Headlamp chart 0.46.0 (ns headlamp, SA headlamp-sa), Policy Reporter chart 3.11.2 + UI (ns policy-reporter, kyvernoPlugin/metrics off). Image tags pinned by chart values AND deployments patched to image@digest (headlamp 8a0ef975..., policy-reporter 2b33409d..., policy-reporter-ui 6427624...) because the charts have no digest field. Install script: onprem/scripts/task2-gui-install.sh (idempotent).
+- RBAC: ClusterRole securepipe-readonly (get/list/watch cluster-wide, incl. kyverno.io + wgpolicyk8s.io) + Role securepipe-app-edit (CRUD on workloads/services/configmaps in ns securepipe-app, no secrets/nodes). Headlamp token: static SA-token Secret -> ~/secrets/headlamp-token (600, never printed); verified Authorization works through Headlamp (200 on k8s API).
+- onprem/demo/start-gui.sh: port-forwards 127.0.0.1-only - Headlamp 14466, Policy Reporter UI 18082 (svc port 8080), demo app 18080 (svc port 80). Detached with nohup+disown (plain background jobs died when the wrapper exited). Verified: all three URLs HTTP 200; app page {"app":"securepipe-demo","version":"1.0"} served through its Service.
+- Gotchas hit: headlamp chart repo is kubernetes-sigs.github.io/headlamp (old URL 404); ghcr tags/list paginates (3.11.2 existed on page 2); service-account-token Secret needs the SA annotation at creation.
