@@ -20,3 +20,11 @@
 - nothing - batch 9 complete (all 3 tasks DONE)
 
 
+
+
+## Batch 10
+
+### Task 1 - dev1 workspace: DONE (2026-11-06)
+- Clone as dev1 (PAT via http.extraheader at clone time, NOT stored in remote URL) -> ~/dev1/securepipe-demo; http.sslCAInfo=lab CA set in the clone config; git identity dev1 <dev1@lab.local>.
+- pre-commit 4.2.0 installed user-local in ~/.venvs/pre-commit (bootstrap: venv --without-pip + get-pip pip==25.2, host has no python3-venv/pip); symlinked ~/.local/bin/pre-commit. gitleaks 8.30.1 already at ~/.local/bin (on PATH via ~/.profile).
+- Hook installed (.git/hooks/pre-commit). Selftest: fresh fake AKIA key commit BLOCKED (gitleaks aws-access-token, redacted output), normal commit PASSED, no blocked commit in history. 3/3 PASS.
