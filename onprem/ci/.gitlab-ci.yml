@@ -33,7 +33,9 @@ gitleaks:
       mv /tmp/gitleaks /usr/local/bin/gitleaks
       gitleaks version
     # scan the git history of this ref (CI clones the repo)
-    - gitleaks git . -c .gitleaks.toml --no-banner --redact --report-path gitleaks-report.json --report-format json --exit-code 0 && test -s gitleaks-report.json
+    - # default exit code (1) on leaks: the job FAILS when a secret is committed
+      # (--exit-code 0 would let leaks pass; the report test only proves the scan ran)
+      gitleaks git . -c .gitleaks.toml --no-banner --redact --report-path gitleaks-report.json --report-format json && test -s gitleaks-report.json
   artifacts:
     when: always
     expire_in: 1 day
@@ -520,7 +522,7 @@ deploy-securepipe:
       curl -fsSLo /tmp/kubectl.sha256 "https://dl.k8s.io/release/v${KUBECTL_VERSION}/bin/linux/amd64/kubectl.sha256"
       printf '%s  /usr/local/bin/kubectl\n' "$(cat /tmp/kubectl.sha256)" | sha256sum -c -
       chmod +x /usr/local/bin/kubectl
-      kubectl version --client=true -o yaml | grep -m1 "gitVersion: v${KUBECTL_VERSION}/"
+      kubectl version --client=true -o yaml | grep -m1 "gitVersion: v${KUBECTL_VERSION}"
     # Vault login: id_token -> short-lived token (role gitlab-ci)
     - |
       cat > /tmp/login.json <<JSONEOF
