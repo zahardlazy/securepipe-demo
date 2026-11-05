@@ -25,6 +25,15 @@ for s in $SERVICES; do
     echo healthy
 done
 
+# Vault reports healthy even when sealed - unseal it here so pipelines work
+# right after up.sh (vault-unseal.sh reads the key from ~/secrets, prints nothing secret)
+printf 'vault seal status: '
+if curl -sS --cacert "$HOME/lab-certs/lab-rootCA.pem" https://vault.lab.local/v1/sys/health | grep -q '"sealed":false'; then
+    echo "already unsealed"
+else
+    ./vault-unseal.sh
+fi
+
 # harbor (installed at ~/harbor by onprem/scripts/task3-harbor-setup.sh)
 HARBOR_COMPOSE="$HOME/harbor/docker-compose.yml"
 if [ -f "$HARBOR_COMPOSE" ]; then
