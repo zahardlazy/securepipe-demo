@@ -41,3 +41,7 @@
 ### Task 3 - reset-demo.sh: DONE (2026-11-06)
 - onprem/demo/reset-demo.sh: closes open MRs, deletes demo/feature branches (remote + local worktrees), deletes bare/test pods in securepipe-app (keeps deployment-managed), deletes Harbor test repos (task*/demo*/test*; app kept) and task*-tagged artifacts, ensures the securepipe-app deployment runs the digest of the latest GREEN main pipeline (Harbor artifact tag == pipeline short sha; falls back to latest pushed digest), prints a readiness list (lab containers, harbor, vault seal, latest main pipeline, k3d node, app readiness, URLs).
 - Idempotency proven: two consecutive runs, second pass all no-ops. Bugs hit and fixed during authoring: robot account is FORBIDDEN for repo listing (Harbor admin creds used, from ~/secrets/harbor-admin-password), double json.load on a consumed stream, f-string with escaped quotes.
+
+
+### Task 4 - demo-gui-storyboard.md: DONE (2026-11-06)
+- onprem/docs/demo-gui-storyboard.md: 8 scenes (VS Code pre-commit block, MR gate fail, reviewer1 approve+merge in private window, full main pipeline through deploy-securepipe, Harbor artifact signature/attestations, Vault transit key + gitlab-ci policy, Headlamp + app page via Service, unsigned image denied in Headlamp + Policy Reporter view). Each scene: exact URL/window, exact clicks, expected output, one spoken line. Includes preparation checklist, fallback table (all pointing to committed scripts/proofs), limitations (single machine, no network zones, no Rekor/Fulcio, port-forward-only GUIs, SigstoreBundle static key, no DefectDojo).
