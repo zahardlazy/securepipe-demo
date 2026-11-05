@@ -11,10 +11,12 @@
 - Pipeline #51: deploy-securepipe FAILED — kubectl version pin grep expected `gitVersion: v1.35.10/` (trailing slash) which kubectl -o yaml never prints -> grep exit 1. FIXED (grep without trailing slash).
 - Pipeline #52 (commit 1c0cf4c): ALL GREEN incl. deploy-securepipe. Trace: rollout complete; pod imageID harbor.lab.local/securepipe/app@sha256:fc9402702f3b14e68a0c49b800bffbf682703fb91d3f639250c1bfa5c3621b70 == pipeline digest; DEPLOY-OK. Cluster: deploy 1/1, svc ClusterIP 80->5000, pod Running (Kyverno admitted the signed digest).
 
-## Task 3 — demo-gitleaks-ci.sh: IN PROGRESS
-- DONE: onprem/demo/demo-gitleaks-ci.sh (temp branch from gitlab/main in worktree, freshly generated AKIA+16 chars [A-Z2-7] committed with --no-verify, push as dev1, MR created so a pipeline runs (workflow: MR+main only), wait, assert pipeline failed + gitleaks FAILED + semgrep/trivy-fs/quality-gate SKIPPED, PASS/FAIL, cleanup closes MR and deletes branch local+remote; key never printed).
-- CI change needed for the demo to be provable: gitleaks job had `--exit-code 0` (never fails on leaks). Changed to default exit code 1; clean-tree run verified locally first (124 commits, exit 0, report `[]` non-empty so `test -s` still passes). NOT yet pushed.
+## Task 3 — demo-gitleaks-ci.sh: DONE (MR pipeline #53, RESULT: PASS)
+- Attempt 1 failed: FAKE_KEY generated via `tr | head` from /dev/urandom died of SIGPIPE (141) under pipefail. Fixed: python3/secrets, no pipes. (Also chmod +x needed after WSL restart.)
+- Run after WSL cold restart (up.sh auto-unsealed Vault again): MR !4, MR pipeline #53 status failed; jobs gitleaks=failed, semgrep=skipped, trivy-fs=skipped, quality-gate=skipped; RESULT: PASS; cleanup closed MR !4, deleted branch demo/gitleaks-negtest locally + remotely (HTTP 204).
+- Prereq pushed earlier (pipeline #52 green): gitleaks job now uses default exit code -> FAILS on leaks (old `--exit-code 0` could never fail). Clean tree verified locally first (exit 0, report `[]`).
 
 ## Next
-- Pushed 646fbb3 + 1c0cf4c to gitlab main (lint valid before push, fetched + rebased on gitlab/main). Waiting for main pipeline (deploy proof + strict gitleaks green). Then run demo-gitleaks-ci.sh.
+- nothing - batch 9 complete (all 3 tasks DONE)
+
 

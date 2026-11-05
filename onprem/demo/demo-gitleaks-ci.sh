@@ -64,8 +64,9 @@ git worktree add -b "$BRANCH" "$WT" FETCH_HEAD >/dev/null
 ok "1: temp branch $BRANCH created from gitlab/main"
 
 # --- 2. freshly generated fake AKIA key, committed with --no-verify ---
-# key: AKIA + 16 random chars from [A-Z2-7]; written to a file, never echoed
-FAKE_KEY="AKIA$(tr -dc 'A-Z2-7' </dev/urandom | head -c 16)"
+# key: AKIA + 16 random chars from [A-Z2-7]; written to a file, never echoed.
+# NOTE: generated without pipes (tr|head from /dev/urandom dies of SIGPIPE under pipefail)
+FAKE_KEY="AKIA$(python3 -c 'import secrets,sys; sys.stdout.write("".join(secrets.choice("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567") for _ in range(16)))')"
 printf '# gitleaks negative-test fixture (fake key, generated at test time)\naws_access_key_id = %s\n' "$FAKE_KEY" \
     > "$WT/onprem/demo/leak-fixture.txt"
 git -C "$WT" add onprem/demo/leak-fixture.txt
