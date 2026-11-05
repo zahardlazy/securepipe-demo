@@ -1,0 +1,51 @@
+# securepipe-app: Deployment + Service in namespace securepipe-app.
+# __IMAGE__ is replaced by the deploy CI job with harbor.lab.local/securepipe/app@<pipeline digest>.
+# Recreate strategy: guarantees every pod runs the pipeline's digest when
+# rollout status returns (no old/new digest mix during the assert step).
+apiVersion: v1
+kind: Service
+metadata:
+  name: securepipe-app
+  namespace: securepipe-app
+  labels:
+    app: securepipe-app
+spec:
+  type: ClusterIP
+  selector:
+    app: securepipe-app
+  ports:
+    - name: http
+      port: 80
+      targetPort: 5000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: securepipe-app
+  namespace: securepipe-app
+  labels:
+    app: securepipe-app
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: securepipe-app
+  template:
+    metadata:
+      labels:
+        app: securepipe-app
+    spec:
+      containers:
+        - name: app
+          image: __IMAGE__
+          ports:
+            - containerPort: 5000
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi

@@ -16,6 +16,7 @@ stages:
   - sign
   - attest
   - verify
+  - deploy
   - vault-proof
 
 # --- secrets: gitleaks with the repo config and fingerprint baseline ---
@@ -483,3 +484,76 @@ quality-gate:
     - test -s trivy-results.json
     - test -s docs/accepted-findings.json
     - python3 onprem/ci/scripts/quality_gate.py --trivy trivy-results.json --semgrep semgrep-results.json --baseline docs/accepted-findings.json
+
+# --- deploy: apply the pipeline's signed image to k3d (main only) ---
+# Kubeconfig comes from Vault KV kv/ci/kubeconfig (server: https://k3d-securepipe-serverlb:6443,
+# reachable on the docker network 'lab'; DNS SAN already in the k3s API cert).
+# The deploy job applies onprem/k8s/securepipe-app.yaml with __IMAGE__ replaced by
+# the pipeline's own image digest, waits for rollout, then asserts the running
+# pod's imageID digest equals the pipeline digest.
+deploy-securepipe:
+  rules:
+    # main only: merge-request pipelines run scans + gate only
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      when: never
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+  stage: deploy
+  image: alpine@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc
+  id_tokens:
+    VAULT_ID_TOKEN:
+      aud: https://vault.lab.local
+  needs:
+    - job: kaniko-build
+      artifacts: true
+    - job: cosign-verify
+      artifacts: false
+  variables:
+    IMAGE_DEST: harbor.lab.local/securepipe/app
+    KUBECTL_VERSION: "1.35.10"
+  script:
+    - set -o pipefail
+    - test -n "$IMAGE_DIGEST" || { echo 'NO-IMAGE-DIGEST'; exit 1; }
+    # kubectl pinned to v1.35.10 (same pin as the cluster), sha256 verified
+    - |
+      apk add --no-cache curl jq >/dev/null
+      curl -fsSLo /usr/local/bin/kubectl "https://dl.k8s.io/release/v${KUBECTL_VERSION}/bin/linux/amd64/kubectl"
+      curl -fsSLo /tmp/kubectl.sha256 "https://dl.k8s.io/release/v${KUBECTL_VERSION}/bin/linux/amd64/kubectl.sha256"
+      printf '%s  /usr/local/bin/kubectl\n' "$(cat /tmp/kubectl.sha256)" | sha256sum -c -
+      chmod +x /usr/local/bin/kubectl
+      kubectl version --client=true -o yaml | grep -m1 "gitVersion: v${KUBECTL_VERSION}/"
+    # Vault login: id_token -> short-lived token (role gitlab-ci)
+    - |
+      cat > /tmp/login.json <<JSONEOF
+      {"role": "gitlab-ci", "jwt": "$VAULT_ID_TOKEN"}
+      JSONEOF
+    - |
+      VAULT_TOKEN=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt -X POST -H 'Content-Type: application/json' --data-binary @/tmp/login.json https://vault.lab.local/v1/auth/jwt/login | jq -r '.auth.client_token // empty')
+      test -n "$VAULT_TOKEN" || { echo 'VAULT-LOGIN-FAILED'; exit 1; }
+    # kubeconfig from Vault KV (single path, policy-extended for this job only);
+    # written to a 0600 file, never printed
+    - |
+      curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt \
+        -H "X-Vault-Token: $VAULT_TOKEN" https://vault.lab.local/v1/kv/data/ci/kubeconfig \
+        | jq -r '.data.data.kubeconfig // empty' > /tmp/kubeconfig
+      test -s /tmp/kubeconfig || { echo 'KV-KUBECONFIG-READ-FAILED'; exit 1; }
+      chmod 600 /tmp/kubeconfig
+      grep -q '127.0.0.1' /tmp/kubeconfig && { echo 'KUBECONFIG-NOT-LAB-NETWORK'; exit 1; }
+      grep -q 'k3d-securepipe-serverlb:6443' /tmp/kubeconfig || { echo 'KUBECONFIG-UNEXPECTED-SERVER'; exit 1; }
+    # render the manifest with the pipeline's digest, then deploy
+    - |
+      export KUBECONFIG=/tmp/kubeconfig
+      sed "s|__IMAGE__|${IMAGE_DEST}@${IMAGE_DIGEST}|" onprem/k8s/securepipe-app.yaml > /tmp/securepipe-app.yaml
+      kubectl create namespace securepipe-app --dry-run=client -o yaml | kubectl apply -f -
+      kubectl apply -f /tmp/securepipe-app.yaml
+    - |
+      export KUBECONFIG=/tmp/kubeconfig
+      kubectl -n securepipe-app rollout status deployment/securepipe-app --timeout=180s
+    # assert: the running pod's imageID digest == the pipeline digest
+    - |
+      export KUBECONFIG=/tmp/kubeconfig
+      POD_IMAGE_ID=$(kubectl -n securepipe-app get pods -l app=securepipe-app \
+        -o jsonpath='{.items[*].status.containerStatuses[*].imageID}')
+      echo "pod imageID: $POD_IMAGE_ID"
+      printf '%s' "$POD_IMAGE_ID" | grep -q "sha256:${IMAGE_DIGEST#sha256:}" \
+        || { echo 'IMAGEID-MISMATCH'; exit 1; }
+    - echo "DEPLOY-OK (pod imageID digest matches pipeline digest)"
