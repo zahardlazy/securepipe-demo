@@ -123,3 +123,9 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
 - Task 3 proof: onprem/docs/task3-kyverno-proof.txt - 4/4 PASS with pipeline 43 signed image sha256:a97b565a217b. Denial messages recorded verbatim in the proof file (unsigned push DENIED 'sigstore bundle verification failed: no matching signatures found'; repointed tag DENIED same, resolved via mutateDigest; docker.io DENIED by restrict-image-registries rule 'Only images from harbor.lab.local/securepipe/* are allowed in namespace securepipe-app').
 - Cleanup done: test pods deleted (0 remaining), harbor repos task3-unsigned + tag task3-repoint deleted.
 - NOTE: repo app artifacts were wiped during diagnosis (all old untagged digests deleted); pipeline 43 rebuilt and re-signed the app image (sha256:a97b565a...).
+
+### Batch 8 Task 0 - up.sh/down.sh manage the k3d cluster (2026-11-05)
+- up.sh: after compose+harbor healthy, `docker start k3d-securepipe-server-0 k3d-securepipe-serverlb`, then `kubectl wait --for=condition=Ready node/k3d-securepipe-server-0 --timeout=180s` and `kubectl wait --for=condition=Ready pod -l app.kubernetes.io/instance=kyverno -n kyverno --timeout=180s`. Skips gracefully if the cluster does not exist.
+- down.sh: after compose down, `docker stop k3d-securepipe-serverlb k3d-securepipe-server-0` (cluster data kept).
+- Verify: ran down.sh (k3d + all compose stopped) then up.sh (edge/gitlab/vault/gitlab-runner/harbor healthy, k3d node Ready, kyverno pods Ready, all within timeouts) then onprem/demo/demo-kyverno.sh: 4/4 PASS (signed ALLOWED, unsigned DENIED, repointed tag DENIED, docker.io DENIED), cleanup done.
+- task3-kyverno-proof.txt updated by the demo re-run (signed image now sha256:523468dd215f from pipeline 44).

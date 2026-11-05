@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# onprem/up.sh - ensure the lab network, start all compose services, wait for health.
-# Manages: onprem/compose/compose.yaml (edge, gitlab, vault) and
-# ~/harbor/docker-compose.yml (harbor, if installed).
+# onprem/up.sh - ensure the lab network, start all compose services AND the k3d
+# cluster, then wait for health (compose healthchecks + Kyverno pods Ready).
+# Manages: onprem/compose/compose.yaml (edge, gitlab, vault),
+# ~/harbor/docker-compose.yml (harbor, if installed), k3d cluster securepipe.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -40,4 +41,20 @@ if [ -f "$HARBOR_COMPOSE" ]; then
     done
     echo healthy
 fi
+
+# k3d cluster securepipe: start node + load balancer, wait for Kyverno pods Ready
+KUBECTL="$HOME/.local/bin/kubectl"
+if docker ps -a --format '{{.Names}}' | grep -q '^k3d-securepipe-server-0$'; then
+    docker start k3d-securepipe-server-0 k3d-securepipe-serverlb >/dev/null
+    printf 'waiting for k3d node Ready: '
+    "$KUBECTL" wait --for=condition=Ready node/k3d-securepipe-server-0 --timeout=180s >/dev/null
+    echo ready
+    printf 'waiting for kyverno pods: '
+    "$KUBECTL" wait --for=condition=Ready pod -l app.kubernetes.io/instance=kyverno -n kyverno --timeout=180s >/dev/null
+    echo ready
+    echo "k3d cluster securepipe is up (kyverno pods Ready)"
+else
+    echo "k3d cluster securepipe not found - skipping (create it with onprem/scripts/task1-k3d.sh)"
+fi
+
 echo "lab stack is up and healthy"

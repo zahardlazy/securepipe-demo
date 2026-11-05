@@ -1,6 +1,6 @@
-=== Kyverno admission demo 2026-11-04T07:06:51Z ===
+=== Kyverno admission demo 2026-11-05T06:13:47Z ===
 cluster: k3d securepipe, namespace securepipe-app, policies in Enforce mode
-signed image under test: harbor.lab.local/securepipe/app@sha256:a97b565a217b21d265ad32aa826a0e610a62d980e3f46ce3c0ddd22ea28306bc (pipeline 43)
+signed image under test: harbor.lab.local/securepipe/app@sha256:523468dd215ff12df68232f0fde61ed1ab50e59fe33e0d190e000cfe2224e163 (pipeline 44)
 
 --- Case 1: signed image@digest (latest main pipeline) in namespace securepipe-app ---
 PASS: Case 1: pod task3-signed admitted and Running with the signed image@digest
@@ -16,7 +16,7 @@ verify-securepipe-images:
 PASS: Case 2: unsigned image DENIED at admission (verify-securepipe-images)
 
 --- Case 3: tag repointed to an unsigned digest ---
-tag task3-repoint pushed pointing at signed digest sha256:a97b565a217b21d265ad32aa826a0e610a62d980e3f46ce3c0ddd22ea28306bc
+tag task3-repoint pushed pointing at signed digest sha256:523468dd215ff12df68232f0fde61ed1ab50e59fe33e0d190e000cfe2224e163
 tag task3-repoint repointed to unsigned digest sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662 and pushed
 kubectl output: Error from server: admission webhook "mutate.kyverno.svc-fail" denied the request: 
 
