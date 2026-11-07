@@ -13,7 +13,7 @@ kubectl -n kyverno create configmap kyverno-lab-ca \
   --dry-run=client -o yaml | kubectl apply -f -
 
 echo "--- 2. patch controllers: mount CA + SSL_CERT_DIR ---"
-for DEP in kyverno-admission-controller kyverno-background-controller; do
+for DEP in kyverno-admission-controller kyverno-background-controller kyverno-reports-controller; do
   CN=$(kubectl -n kyverno get deploy "$DEP" -o jsonpath='{.spec.template.spec.containers[0].name}')
   cat > /tmp/kyv-patch.yaml <<EOP
 spec:
