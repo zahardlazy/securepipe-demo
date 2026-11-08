@@ -14,7 +14,7 @@ command -v mkcert >/dev/null 2>&1 || { echo "ERROR: mkcert not installed. See on
 
 CERT_DIR="$HOME/lab-certs"
 CAROOT="$(mkcert -CAROOT)"
-HOSTS=(gitlab.lab.local vault.lab.local harbor.lab.local)
+HOSTS=(gitlab.lab.local vault.lab.local harbor.lab.local defectdojo.lab.local)
 
 mkdir -p "$CERT_DIR"
 echo "CAROOT: $CAROOT"

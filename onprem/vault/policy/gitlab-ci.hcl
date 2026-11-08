@@ -27,7 +27,11 @@ path "kv/data/ci/harbor" {
 }
 
 # Read-only access to the CI kubeconfig (k3d serverlb, lab network).
-# Single KV path only - besides kv/data/ci/harbor this is the only KV access.
 path "kv/data/ci/kubeconfig" {
+  capabilities = ["read"]
+}
+
+# Read-only access to the DefectDojo API token (batch 12; findings dashboard).
+path "kv/data/ci/defectdojo" {
   capabilities = ["read"]
 }

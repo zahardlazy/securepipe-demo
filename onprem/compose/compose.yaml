@@ -11,6 +11,7 @@ services:
           - gitlab.lab.local
           - vault.lab.local
           - harbor.lab.local
+          - defectdojo.lab.local
     ports:
       - "80:80"
       - "443:443"
@@ -112,6 +113,189 @@ services:
       retries: 5
       start_period: 15s
 
+  # DefectDojo (P2 / Luồng 5 in C1NE10.docx). Plain HTTP inside lab; TLS at edge.
+  # Service names are dojo-* prefixed: harbor's internal containers (nginx, redis,
+  # registry) share the lab network and those DNS names are taken.
+  # Secrets come from onprem/.env (gitignored): DD_PG_PASSWORD, DD_ADMIN_USER,
+  # DD_ADMIN_PASSWORD, DD_ADMIN_MAIL, DD_SECRET_KEY, DD_CREDENTIAL_AES_KEY.
+  dojo-postgres:
+    image: postgres:16-alpine
+    container_name: dojo-postgres
+    restart: unless-stopped
+    networks:
+      lab:
+        aliases:
+          - dojo-postgres
+    environment:
+      POSTGRES_DB: defectdojo
+      POSTGRES_USER: defectdojo
+      POSTGRES_PASSWORD: ${DD_PG_PASSWORD:?set in onprem/.env}
+    volumes:
+      - dojo-pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U defectdojo -d defectdojo"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  dojo-redis:
+    image: redis:7.2-alpine
+    container_name: dojo-redis
+    restart: unless-stopped
+    networks:
+      lab:
+        aliases:
+          - dojo-redis
+    command: redis-server
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  dojo-uwsgi:
+    image: defectdojo/defectdojo-django:3.5.0
+    container_name: dojo-uwsgi
+    restart: unless-stopped
+    entrypoint: /entrypoint-uwsgi.sh
+    networks:
+      lab:
+        aliases:
+          - dojo-uwsgi
+    environment:
+      DD_DEBUG: "False"
+      DD_ALLOWED_HOSTS: defectdojo.lab.local
+      DD_CSRF_TRUSTED_ORIGINS: https://defectdojo.lab.local
+      DD_FORCE_SSL: "false"
+      DD_SECURE_SSL_REDIRECT: "false"
+      DD_SECRET_KEY: ${DD_SECRET_KEY:?set in onprem/.env}
+      DD_CREDENTIAL_AES_KEY: ${DD_CREDENTIAL_AES_KEY:?set in onprem/.env}
+      DD_DATABASE_URL: postgresql://defectdojo:${DD_PG_PASSWORD}@dojo-postgres:5432/defectdojo
+      DD_REDIS: redis://dojo-redis:6379/0
+      DD_CELERY_BROKER_URL: redis://dojo-redis:6379/1
+      DD_ADMIN_USER: ${DD_ADMIN_USER:?set in onprem/.env}
+      DD_ADMIN_PASSWORD: ${DD_ADMIN_PASSWORD:?set in onprem/.env}
+      DD_ADMIN_MAIL: ${DD_ADMIN_MAIL:?set in onprem/.env}
+    volumes:
+      - dojo-media:/opt/dojo/media
+    depends_on:
+      dojo-postgres:
+        condition: service_healthy
+      dojo-redis:
+        condition: service_healthy
+      dojo-initializer:
+        condition: service_completed_successfully
+
+  dojo-initializer:
+    image: defectdojo/defectdojo-django:3.5.0
+    container_name: dojo-initializer
+    entrypoint: /entrypoint-initializer.sh
+    restart: "no"
+    networks:
+      lab:
+        aliases:
+          - dojo-initializer
+    environment:
+      DD_DEBUG: "False"
+      DD_ALLOWED_HOSTS: defectdojo.lab.local
+      DD_FORCE_SSL: "false"
+      DD_SECURE_SSL_REDIRECT: "false"
+      DD_SECRET_KEY: ${DD_SECRET_KEY:?set in onprem/.env}
+      DD_CREDENTIAL_AES_KEY: ${DD_CREDENTIAL_AES_KEY:?set in onprem/.env}
+      DD_DATABASE_URL: postgresql://defectdojo:${DD_PG_PASSWORD}@dojo-postgres:5432/defectdojo
+      DD_REDIS: redis://dojo-redis:6379/0
+      DD_CELERY_BROKER_URL: redis://dojo-redis:6379/1
+      DD_ADMIN_USER: ${DD_ADMIN_USER:?set in onprem/.env}
+      DD_ADMIN_PASSWORD: ${DD_ADMIN_PASSWORD:?set in onprem/.env}
+      DD_ADMIN_MAIL: ${DD_ADMIN_MAIL:?set in onprem/.env}
+      DD_INITIALIZE: "true"
+    volumes:
+      - dojo-media:/opt/dojo/media
+      - dojo-static:/opt/dojo/static
+    depends_on:
+      dojo-postgres:
+        condition: service_healthy
+      dojo-redis:
+        condition: service_healthy
+
+  dojo-celery-worker:
+    image: defectdojo/defectdojo-django:3.5.0
+    container_name: dojo-celery-worker
+    restart: unless-stopped
+    entrypoint: /entrypoint-celery-worker.sh
+    networks:
+      lab:
+        aliases:
+          - dojo-celery-worker
+    environment:
+      DD_DEBUG: "False"
+      DD_ALLOWED_HOSTS: defectdojo.lab.local
+      DD_SECRET_KEY: ${DD_SECRET_KEY:?set in onprem/.env}
+      DD_CREDENTIAL_AES_KEY: ${DD_CREDENTIAL_AES_KEY:?set in onprem/.env}
+      DD_DATABASE_URL: postgresql://defectdojo:${DD_PG_PASSWORD}@dojo-postgres:5432/defectdojo
+      DD_REDIS: redis://dojo-redis:6379/0
+      DD_CELERY_BROKER_URL: redis://dojo-redis:6379/1
+    volumes:
+      - dojo-media:/opt/dojo/media
+    depends_on:
+      dojo-postgres:
+        condition: service_healthy
+      dojo-redis:
+        condition: service_healthy
+      dojo-initializer:
+        condition: service_completed_successfully
+
+  dojo-celery-beat:
+    image: defectdojo/defectdojo-django:3.5.0
+    container_name: dojo-celery-beat
+    restart: unless-stopped
+    entrypoint: /entrypoint-celery-beat.sh
+    networks:
+      lab:
+        aliases:
+          - dojo-celery-beat
+    environment:
+      DD_DEBUG: "False"
+      DD_ALLOWED_HOSTS: defectdojo.lab.local
+      DD_SECRET_KEY: ${DD_SECRET_KEY:?set in onprem/.env}
+      DD_CREDENTIAL_AES_KEY: ${DD_CREDENTIAL_AES_KEY:?set in onprem/.env}
+      DD_DATABASE_URL: postgresql://defectdojo:${DD_PG_PASSWORD}@dojo-postgres:5432/defectdojo
+      DD_REDIS: redis://dojo-redis:6379/0
+      DD_CELERY_BROKER_URL: redis://dojo-redis:6379/1
+    volumes:
+      - dojo-media:/opt/dojo/media
+    depends_on:
+      dojo-postgres:
+        condition: service_healthy
+      dojo-redis:
+        condition: service_healthy
+      dojo-initializer:
+        condition: service_completed_successfully
+
+  dojo-nginx:
+    image: defectdojo/defectdojo-nginx:3.5.0
+    container_name: dojo-nginx
+    restart: unless-stopped
+    networks:
+      lab:
+        aliases:
+          - dojo-nginx
+    environment:
+      DD_UWSGI_HOST: dojo-uwsgi
+      DD_UWSGI_PORT: "3031"
+    volumes:
+      - dojo-static:/usr/share/nginx/html/static:ro
+      - dojo-media:/usr/share/nginx/html/media:ro
+    depends_on:
+      - dojo-uwsgi
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:8080/ || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
 volumes:
   gitlab-config:
   gitlab-logs:
@@ -119,6 +303,9 @@ volumes:
   lab-vault-data:
   lab-runner-config:
     name: lab-runner-config
+  dojo-pg-data:
+  dojo-media:
+  dojo-static:
 
 networks:
   lab:

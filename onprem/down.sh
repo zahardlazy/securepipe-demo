@@ -2,7 +2,7 @@
 # onprem/down.sh - stop all compose services and the k3d cluster (volumes and data are kept).
 set -euo pipefail
 cd "$(dirname "$0")"
-docker compose -f compose/compose.yaml down
+docker compose --env-file .env -f compose/compose.yaml down
 if [ -f "$HOME/harbor/docker-compose.yml" ]; then
     docker compose -f "$HOME/harbor/docker-compose.yml" down
 fi

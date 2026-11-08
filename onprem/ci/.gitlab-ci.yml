@@ -11,6 +11,7 @@ stages:
   - secrets
   - sast-sca
   - gate
+  - dojo-report
   - build
   - sbom
   - sign
@@ -466,6 +467,73 @@ cosign-verify:
       cosign verify-attestation --key /tmp/cosign.pub --insecure-ignore-tlog --type slsaprovenance1 "${IMAGE_DEST}@${IMAGE_DIGEST}" > /tmp/va-prov.json
       test -s /tmp/va-prov.json
     - echo "COSIGN-VERIFY-OK (signature via Vault transit, SBOM + provenance attestations verified by digest)"
+
+# --- dojo-report: upload Semgrep + Trivy findings to DefectDojo (batch 12) ---
+# The findings dashboard for the reviewer (Luồng 5, C1NE10.docx). The API token
+# comes from Vault KV kv/data/ci/defectdojo (gitlab-ci policy extended, read-only).
+# Scans upload into engagement "gitlab-ci" of product "SecurePipe" with
+# close_old_findings so the dashboard reflects THIS commit. allow_failure: a
+# DefectDojo outage must never block build/sign/deploy.
+defectdojo-upload:
+  stage: dojo-report
+  image: alpine:3.20
+  allow_failure: true
+  id_tokens:
+    VAULT_ID_TOKEN:
+      aud: https://vault.lab.local
+  needs:
+    - job: semgrep
+      artifacts: true
+    - job: trivy-fs
+      artifacts: true
+  script:
+    - set -o pipefail
+    - apk add --no-cache curl jq >/dev/null
+    - test -s semgrep-results.json
+    - test -s trivy-results.json
+    # Vault login: id_token -> short-lived token (role gitlab-ci, main only)
+    - |
+      cat > /tmp/login.json <<JSONEOF
+      {"role": "gitlab-ci", "jwt": "$VAULT_ID_TOKEN"}
+      JSONEOF
+    - |
+      VAULT_TOKEN=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt -X POST -H 'Content-Type: application/json' --data-binary @/tmp/login.json https://vault.lab.local/v1/auth/jwt/login | jq -r '.auth.client_token // empty')
+      test -n "$VAULT_TOKEN" || { echo 'VAULT-LOGIN-FAILED'; exit 1; }
+    # DefectDojo API token + engagement id from Vault KV (never printed)
+    - |
+      KV=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt -H "X-Vault-Token: $VAULT_TOKEN" https://vault.lab.local/v1/kv/data/ci/defectdojo)
+      DD_TOKEN=$(printf '%s' "$KV" | jq -r '.data.data.api_token // empty')
+      DD_EID=$(printf '%s' "$KV" | jq -r '.data.data.engagement_id // empty')
+      test -n "$DD_TOKEN" && test -n "$DD_EID" || { echo 'KV-DEFECTDOJO-READ-FAILED'; exit 1; }
+    # upload Semgrep (dedup on the Dojo side; old findings closed)
+    - |
+      RESP=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt \
+        -H "Authorization: Token $DD_TOKEN" \
+        -F "scan_date=$(date -u +%Y-%m-%d)" \
+        -F "minimum_severity=Info" -F "active=true" -F "verified=false" \
+        -F "close_old_findings=true" \
+        -F "engagement=$DD_EID" \
+        -F "scan_type=Semgrep JSON Report" \
+        -F "file=@semgrep-results.json;type=application/json" \
+        https://defectdojo.lab.local/api/v2/import-scan/)
+      echo "$RESP" | jq -e '.id' >/dev/null \
+        && echo "SEMGREP-UPLOAD-OK (report id $(printf '%s' "$RESP" | jq -r '.id'), findings: $(printf '%s' "$RESP" | jq -r '.count'))" \
+        || { echo 'SEMGREP-UPLOAD-FAILED'; printf '%s' "$RESP" | head -c 300; exit 1; }
+    # upload Trivy
+    - |
+      RESP=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt \
+        -H "Authorization: Token $DD_TOKEN" \
+        -F "scan_date=$(date -u +%Y-%m-%d)" \
+        -F "minimum_severity=Info" -F "active=true" -F "verified=false" \
+        -F "close_old_findings=true" \
+        -F "engagement=$DD_EID" \
+        -F "scan_type=Trivy Scan" \
+        -F "file=@trivy-results.json;type=application/json" \
+        https://defectdojo.lab.local/api/v2/import-scan/)
+      echo "$RESP" | jq -e '.id' >/dev/null \
+        && echo "TRIVY-UPLOAD-OK (report id $(printf '%s' "$RESP" | jq -r '.id'), findings: $(printf '%s' "$RESP" | jq -r '.count'))" \
+        || { echo 'TRIVY-UPLOAD-FAILED'; printf '%s' "$RESP" | head -c 300; exit 1; }
+    - echo "DEFECTDOJO-UPLOAD-OK (dashboard: https://defectdojo.lab.local)"
 
 # --- gate: security quality gate BEFORE build/sign ---
 # Port of the GitHub workflow "Evaluate Quality Gate" step: same script
