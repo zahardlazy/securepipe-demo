@@ -516,8 +516,8 @@ defectdojo-upload:
         -F "scan_type=Semgrep JSON Report" \
         -F "file=@semgrep-results.json;type=application/json" \
         https://defectdojo.lab.local/api/v2/import-scan/)
-      echo "$RESP" | jq -e '.id' >/dev/null \
-        && echo "SEMGREP-UPLOAD-OK (report id $(printf '%s' "$RESP" | jq -r '.id'), findings: $(printf '%s' "$RESP" | jq -r '.count'))" \
+      echo "$RESP" | jq -e '.test_id' >/dev/null \
+        && echo "SEMGREP-UPLOAD-OK (test id $(printf '%s' "$RESP" | jq -r '.test_id'), findings: $(printf '%s' "$RESP" | jq -r '.statistics.after.total'))" \
         || { echo 'SEMGREP-UPLOAD-FAILED'; printf '%s' "$RESP" | head -c 300; exit 1; }
     # upload Trivy
     - |
@@ -530,8 +530,8 @@ defectdojo-upload:
         -F "scan_type=Trivy Scan" \
         -F "file=@trivy-results.json;type=application/json" \
         https://defectdojo.lab.local/api/v2/import-scan/)
-      echo "$RESP" | jq -e '.id' >/dev/null \
-        && echo "TRIVY-UPLOAD-OK (report id $(printf '%s' "$RESP" | jq -r '.id'), findings: $(printf '%s' "$RESP" | jq -r '.count'))" \
+      echo "$RESP" | jq -e '.test_id' >/dev/null \
+        && echo "TRIVY-UPLOAD-OK (test id $(printf '%s' "$RESP" | jq -r '.test_id'), findings: $(printf '%s' "$RESP" | jq -r '.statistics.after.total'))" \
         || { echo 'TRIVY-UPLOAD-FAILED'; printf '%s' "$RESP" | head -c 300; exit 1; }
     - 'echo "DEFECTDOJO-UPLOAD-OK (dashboard: https://defectdojo.lab.local)"'
 
