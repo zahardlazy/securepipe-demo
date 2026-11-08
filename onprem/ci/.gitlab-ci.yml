@@ -533,7 +533,7 @@ defectdojo-upload:
       echo "$RESP" | jq -e '.id' >/dev/null \
         && echo "TRIVY-UPLOAD-OK (report id $(printf '%s' "$RESP" | jq -r '.id'), findings: $(printf '%s' "$RESP" | jq -r '.count'))" \
         || { echo 'TRIVY-UPLOAD-FAILED'; printf '%s' "$RESP" | head -c 300; exit 1; }
-    - echo "DEFECTDOJO-UPLOAD-OK (dashboard: https://defectdojo.lab.local)"
+    - 'echo "DEFECTDOJO-UPLOAD-OK (dashboard: https://defectdojo.lab.local)"'
 
 # --- gate: security quality gate BEFORE build/sign ---
 # Port of the GitHub workflow "Evaluate Quality Gate" step: same script
