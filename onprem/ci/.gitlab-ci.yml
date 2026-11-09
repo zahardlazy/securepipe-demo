@@ -51,6 +51,7 @@ semgrep:
     entrypoint: [""]
   script:
     - set -o pipefail
+    - export SEMGREP_SRC_DIRECTORY="$CI_PROJECT_DIR"
     - semgrep --version
     # reuse the repo ignore file
     - test -f .semgrepignore
