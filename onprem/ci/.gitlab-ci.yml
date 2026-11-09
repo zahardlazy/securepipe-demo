@@ -475,6 +475,11 @@ cosign-verify:
 # close_old_findings so the dashboard reflects THIS commit. allow_failure: a
 # DefectDojo outage must never block build/sign/deploy.
 defectdojo-upload:
+  rules:
+    # main only: merge-request pipelines run scans + gate only
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      when: never
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
   stage: dojo-report
   image: alpine:3.20
   allow_failure: true
