@@ -46,10 +46,11 @@ gitleaks:
 # --- sast-sca: semgrep 1.181.0 (same pin as the GitHub workflow) ---
 semgrep:
   stage: sast-sca
-  image: python:3.11-slim
+  image:
+    name: semgrep/semgrep:1.181.0
+    entrypoint: [""]
   script:
     - set -o pipefail
-    - pip install --no-cache-dir semgrep==1.181.0
     - semgrep --version
     # reuse the repo ignore file
     - test -f .semgrepignore
