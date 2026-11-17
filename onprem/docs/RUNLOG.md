@@ -218,3 +218,18 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
     Script verdict: ALL-FOUR-IDENTICAL.
 - 2e DONE: revert via NEW MR through the API: dev1 branch demo/revert-version from updated main, version back to "1.0", commit bd5b989, MR !13, MR pipeline #117 SUCCESS; reviewer1 approve+merge -> merge_commit_sha e2aa4017719740542f726284561eec85c0579c7e; main pipeline #118 SUCCESS (all 12 jobs). Both source branches auto-deleted on merge (explicit DELETE -> 404 already gone; branches?search=demo -> NONE). dev1 clone: checkout main + pull --ff-only -> e2aa401, local demo branches deleted, status clean. onprem/demo/reset-demo.sh run: no open MRs/branches/test pods; deleted leftover Harbor repo demo-unsigned; deployment already on #118 digest sha256:cccc877b55f995057ee0c3ba1a1b238cef5459990c8b39704bbe0a1d873e7729; readiness: edge/gitlab/vault/runner healthy, harbor 200, vault unsealed, k3d Ready, app 1/1.
 - Gotcha found: after the revert deploy replaced the app pod, the OLD kubectl port-forward died (curl exit 52 empty reply). Fix: re-run onprem/demo/start-gui.sh after any deploy that replaces pods. After restart: curl -> {"app":"securepipe-demo","version":"1.0"} (main back to normal). demo-prep.sh therefore always re-runs start-gui.sh.
+
+### Batch 13 PART 3 - case 3: foreign image DENIED, signed image ADMITTED (2026-11-17)
+- All kubectl calls via `docker exec k3d-securepipe-server-0 kubectl ...` (gotcha: use `docker exec -i` ONLY when piping YAML into `kubectl apply -f -`; with -i on other commands docker eats the script's stdin).
+- a) `kubectl auth can-i create pods -n securepipe-app --as=system:serviceaccount:headlamp:headlamp-sa` -> **yes** (Headlamp SA can create pods; Kyverno, not RBAC, is what blocks foreign images).
+- b) onprem/demo/case3-foreign.yaml (Pod demo-nguon-la, ns securepipe-app, image docker.io/library/nginx:alpine). Apply -> DENIED, exit 1, exact message:
+    Error from server: error when creating "STDIN": admission webhook "validate.kyverno.svc-fail" denied the request:
+    resource Pod/securepipe-app/demo-nguon-la was blocked due to the following policies
+    restrict-image-registries-securepipe-app:
+      only-harbor-securepipe-registry: 'validation failure: validation error: Only images from harbor.lab.local/securepipe/* are allowed in namespace securepipe-app. rule only-harbor-securepipe-registry failed at path /image/'
+- c) onprem/demo/case3-signed.yaml (Pod demo-da-ky) generated with the EXACT current deployment image: harbor.lab.local/securepipe/app@sha256:cccc877b55f995057ee0c3ba1a1b238cef5459990c8b39704bbe0a1d873e7729 (pipeline #118). No command override needed: image default CMD ["python","app.py"] keeps it Running. Apply -> "pod/demo-da-ky created" exit 0. After 20s:
+    NAME         READY   STATUS    RESTARTS   AGE   IP            NODE
+    demo-da-ky   1/1     Running   0          23s   10.42.0.241   k3d-securepipe-server-0
+- d) Cleanup: demo-nguon-la delete -> NotFound (never created, as expected); demo-da-ky force deleted. Remaining pods: only securepipe-app-859f6db7f-d6mpb 1/1 Running (deployment's own pod).
+- IMAGE LINE TO PASTE IN HEADLAMP DEMO (regenerate after any new main pipeline; demo-prep.sh refreshes case3-signed.yaml automatically):
+    image: harbor.lab.local/securepipe/app@sha256:cccc877b55f995057ee0c3ba1a1b238cef5459990c8b39704bbe0a1d873e7729
