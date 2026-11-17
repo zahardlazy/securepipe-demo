@@ -6,4 +6,4 @@ metadata:
 spec:
   containers:
     - name: app
-      image: harbor.lab.local/securepipe/app@sha256:cccc877b55f995057ee0c3ba1a1b238cef5459990c8b39704bbe0a1d873e7729
+      image: harbor.lab.local/securepipe/app@sha256:ff7fae3d54a16a5eecde98e37c3b55fffab22ff4c452d1e892ca53cec5011108
