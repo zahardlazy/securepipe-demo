@@ -197,3 +197,24 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
     commit-exit-code: 1 -> COMMIT-BLOCKED; HEAD unchanged (0eaacff).
 - 1c DONE: app/settings.py replaced with `import os` / `AWS_KEY = os.environ["AWS_KEY"]`; same env -i commit -> "Gitleaks secret scan.....................................................Passed", commit 15a93f8 "dua khoa ra bien moi truong" created. Then `git reset --hard origin/main` -> "HEAD is now at 0eaacff", app/settings.py deleted (SETTINGS-DELETED), git status clean, HEAD == origin/main == 0eaacffa7139.
 - NOTE for demo: if pre-commit ever regenerates the hook (pre-commit install / version change), re-apply the PATH hardening line; demo-prep.sh re-applies it automatically.
+
+### Batch 13 PART 2 - case 2: vulnerable dependency, real GitLab API flow (2026-11-17)
+- 2a DONE: dev1 clone branch demo/loi-thu-vien from origin/main, requirements.txt += django==1.11.0, commit b202223 (gitleaks hook Passed), pushed with stored creds (no password). MR !12 created via API as dev1 (POST /projects/securepipe%2Fsecurepipe-demo/merge_requests; first POST hit a transient error, retry created !12, no duplicate). MR pipeline #114 -> FAILED. Jobs: quality-gate failed / trivy-fs success / semgrep success / gitleaks success. Gate trace (job 604) verbatim:
+    QUALITY GATE: FAIL — 4 vi pham
+      - Trivy CVE-2019-14234 (django:1.11.0)
+      - Trivy CVE-2019-19844 (django:1.11.0)
+      - Trivy CVE-2020-7471 (django:1.11.0)
+      - Trivy CVE-2025-64459 (django:1.11.0)
+    ERROR: Job failed: exit code 1
+  django==1.11.0 WORKS (no need for 3.0.8). Note: in MR pipelines quality-gate is the LAST job (build/sbom/sign/verify/deploy are main-only), so "later jobs skipped" = nothing runs after the gate; the full pipeline never starts.
+- 2b DONE: same branch, `git checkout origin/main -- requirements.txt` (diff vs main empty) + app/app.py version "1.0" -> "xanh-la-47", commit 04bee74, push. MR pipeline #115 -> SUCCESS (quality-gate/trivy-fs/semgrep/gitleaks all success).
+- 2c DONE: reviewer1 via API: POST .../merge_requests/12/approve (approved_by: reviewer1) then PUT .../merge (should_remove_source_branch=true) -> state merged, merge_commit_sha 9bb968fe049b0ee80b34fb02d25ccc64e7c4254e. Main pipeline #116 -> SUCCESS, all 12 jobs: gitleaks, semgrep, trivy-fs, quality-gate, kaniko-build, sbom-syft, vault-jwt-proof, cosign-sign, cosign-attest, cosign-verify, deploy-securepipe, defectdojo-upload. Re-ran onprem/demo/start-gui.sh (restarts 127.0.0.1 port-forwards 14466/18082/18080), then:
+    curl http://127.0.0.1:18080/  ->  {"app":"securepipe-demo","version":"xanh-la-47"}
+- 2d DONE - SAME DIGEST FROM FOUR PLACES (sha256:00fc3dc228f175053229e3119571d43d04766fa636164a35a80674e2250bc42b):
+    1) kaniko-build job 614 log: "INFO[0012] Pushed harbor.lab.local/securepipe/app@sha256:00fc3dc2..." + "IMAGE_DIGEST=sha256:00fc3dc2..."
+    2) Harbor API GET /api/v2.0/projects/securepipe/repositories/app/artifacts?with_tag=true (admin creds from ~/secrets, never printed): artifact tagged 9bb968fe -> digest sha256:00fc3dc2...
+    3) cosign verify --key onprem/k8s/cosign.pub --insecure-ignore-tlog harbor.lab.local/securepipe/app@sha256:00fc3dc2... (SSL_CERT_FILE=lab CA) -> exit 0, "The signatures were verified against the specified public key", payload docker-reference = harbor.lab.local/securepipe/app@sha256:00fc3dc2...
+    4) docker exec k3d-securepipe-server-0 kubectl -n securepipe-app get pods: securepipe-app-79f896bf87-wppfv imageID harbor.lab.local/securepipe/app@sha256:00fc3dc2...
+    Script verdict: ALL-FOUR-IDENTICAL.
+- 2e DONE: revert via NEW MR through the API: dev1 branch demo/revert-version from updated main, version back to "1.0", commit bd5b989, MR !13, MR pipeline #117 SUCCESS; reviewer1 approve+merge -> merge_commit_sha e2aa4017719740542f726284561eec85c0579c7e; main pipeline #118 SUCCESS (all 12 jobs). Both source branches auto-deleted on merge (explicit DELETE -> 404 already gone; branches?search=demo -> NONE). dev1 clone: checkout main + pull --ff-only -> e2aa401, local demo branches deleted, status clean. onprem/demo/reset-demo.sh run: no open MRs/branches/test pods; deleted leftover Harbor repo demo-unsigned; deployment already on #118 digest sha256:cccc877b55f995057ee0c3ba1a1b238cef5459990c8b39704bbe0a1d873e7729; readiness: edge/gitlab/vault/runner healthy, harbor 200, vault unsealed, k3d Ready, app 1/1.
+- Gotcha found: after the revert deploy replaced the app pod, the OLD kubectl port-forward died (curl exit 52 empty reply). Fix: re-run onprem/demo/start-gui.sh after any deploy that replaces pods. After restart: curl -> {"app":"securepipe-demo","version":"1.0"} (main back to normal). demo-prep.sh therefore always re-runs start-gui.sh.
