@@ -13,7 +13,7 @@ AWS_SECRET_ACCESS_KEY = "Yx9wKq2LmT5vBnZ8Rc4sE7uF1hJ3pGdA6oVbN0Ce"
 
 @app.route("/")
 def index():
-    return {"app": "securepipe-demo", "version": "1.0"}
+    return {"app": "securepipe-demo", "version": "xanh-la-47"}
 
 
 @app.route("/health")
