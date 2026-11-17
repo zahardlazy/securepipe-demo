@@ -203,6 +203,71 @@ sbom-syft:
     paths:
       - sbom.cdx.json
 
+# --- image scan: trivy scans the built image layers by digest; any CRITICAL blocks the deploy ---
+trivy-image:
+  rules:
+    # main only: merge-request pipelines run scans + gate only
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      when: never
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+  stage: sbom
+  image: alpine:3.20
+  id_tokens:
+    VAULT_ID_TOKEN:
+      aud: https://vault.lab.local
+  variables:
+    IMAGE_DEST: harbor.lab.local/securepipe/app
+    TRIVY_VERSION: "0.76.1"
+  script:
+    - set -o pipefail
+    # trivy 0.76.1 (same pin as trivy-fs); the lab CA is added to the system bundle so public mirrors still verify
+    - |
+      apk add --no-cache curl tar jq ca-certificates >/dev/null
+      update-ca-certificates >/dev/null 2>&1
+      curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" -o /tmp/trivy.tar.gz
+      tar -xzf /tmp/trivy.tar.gz -C /tmp trivy
+      mv /tmp/trivy /usr/local/bin/trivy
+      trivy --version
+    # Vault login + read the Harbor robot creds (same flow as the build job)
+    - |
+      cat > /tmp/login.json <<JSONEOF
+      {"role": "gitlab-ci", "jwt": "$VAULT_ID_TOKEN"}
+      JSONEOF
+    - |
+      VAULT_TOKEN=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt -X POST -H 'Content-Type: application/json' --data-binary @/tmp/login.json https://vault.lab.local/v1/auth/jwt/login | jq -r '.auth.client_token // empty')
+      test -n "$VAULT_TOKEN" || { echo 'VAULT-LOGIN-FAILED'; exit 1; }
+    - |
+      HARBOR_USER=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt -H "X-Vault-Token: $VAULT_TOKEN" https://vault.lab.local/v1/kv/data/ci/harbor | jq -r '.data.data.robot_user // empty')
+      HARBOR_PASS=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt -H "X-Vault-Token: $VAULT_TOKEN" https://vault.lab.local/v1/kv/data/ci/harbor | jq -r '.data.data.robot_secret // empty')
+      test -n "$HARBOR_USER" && test -n "$HARBOR_PASS" || { echo 'KV-HARBOR-READ-FAILED'; exit 1; }
+    - test -n "$IMAGE_DIGEST"
+    - test -f .trivyignore
+    # scan every image layer of the exact digest (report all severities)
+    - |
+      TRIVY_USERNAME="$HARBOR_USER" TRIVY_PASSWORD="$HARBOR_PASS" trivy image --cache-dir .trivy-cache --scanners vuln --ignorefile .trivyignore --format json --output trivy-image-results.json --exit-code 0 "${IMAGE_DEST}@${IMAGE_DIGEST}"
+    - test -s trivy-image-results.json
+    - |
+      echo "IMAGE-VULNS $(jq -r '[.Results[]?.Vulnerabilities[]?.Severity] | group_by(.) | map(.[0] + "=" + (length|tostring)) | join(" ")' trivy-image-results.json)"
+    # gate: a CRITICAL vulnerability in the built image stops the pipeline before deploy
+    - |
+      CRIT=$(jq '[.Results[]?.Vulnerabilities[]? | select(.Severity == "CRITICAL")] | length' trivy-image-results.json)
+      echo "IMAGE-CRITICAL=$CRIT"
+      if [ "$CRIT" -gt 0 ]; then
+        jq -r '.Results[]?.Vulnerabilities[]? | select(.Severity == "CRITICAL") | "  " + .VulnerabilityID + " " + .PkgName + " " + .InstalledVersion' trivy-image-results.json
+        echo 'IMAGE-GATE-FAIL - CRITICAL vulnerabilities in the built image'
+        exit 1
+      fi
+      echo 'IMAGE-GATE-OK'
+  artifacts:
+    when: always
+    expire_in: 1 day
+    paths:
+      - trivy-image-results.json
+  cache:
+    key: trivy-cache
+    paths:
+      - .trivy-cache
+
 # --- Task 1 proof job (kept green as the JWT regression check) ---
 vault-jwt-proof:
   rules:
@@ -583,6 +648,8 @@ deploy-securepipe:
     - job: kaniko-build
       artifacts: true
     - job: cosign-verify
+      artifacts: false
+    - job: trivy-image
       artifacts: false
   variables:
     IMAGE_DEST: harbor.lab.local/securepipe/app
