@@ -233,3 +233,17 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
 - d) Cleanup: demo-nguon-la delete -> NotFound (never created, as expected); demo-da-ky force deleted. Remaining pods: only securepipe-app-859f6db7f-d6mpb 1/1 Running (deployment's own pod).
 - IMAGE LINE TO PASTE IN HEADLAMP DEMO (regenerate after any new main pipeline; demo-prep.sh refreshes case3-signed.yaml automatically):
     image: harbor.lab.local/securepipe/app@sha256:cccc877b55f995057ee0c3ba1a1b238cef5459990c8b39704bbe0a1d873e7729
+
+### Batch 13 PART 4 - demo-3-loi.md + demo-prep.sh (2026-11-17)
+- Deliverables: onprem/docs/demo-3-loi.md (one-page cheat sheet, ONLY batch-13-verified facts: real gitleaks block text, real gate FAIL text with 4 django CVEs, real Kyverno denial verbatim, real curl responses, prep checklist, failure table with error texts actually seen in batches 7-13) and onprem/demo/demo-prep.sh (reset-demo.sh -> start-gui.sh -> dev1 clone checkout main + pull --ff-only with stored creds -> re-apply hook PATH hardening if missing -> refresh case3-signed.yaml from the live deployment image -> readiness list incl. the case-3 image line).
+- Ran demo-prep.sh TWICE; outputs identical (idempotent). Raw readiness block (both runs):
+    container edge: healthy / container gitlab: healthy / container vault: healthy / container gitlab-runner: healthy
+    harbor health: 200 / gitlab sign-in: 200 / vault sealed: False / k3d node Ready: True
+    headlamp 14466: 200 / policy-reporter 18082: 200
+    app 18080: {"app":"securepipe-demo","version":"1.0"}
+    dev1 clone: branch main, head e2aa401 "Merge branch 'demo/revert-version' into 'main'", clone clean: yes, hook PATH hardening: present
+    reset-demo: no open MRs/branches/test pods; deployment already runs target digest sha256:cccc877b55f995057ee0c3ba1a1b238cef5459990c8b39704bbe0a1d873e7729; latest main pipeline #118 success (e2aa4017)
+    CASE 3 IMAGE LINE: image: harbor.lab.local/securepipe/app@sha256:cccc877b55f995057ee0c3ba1a1b238cef5459990c8b39704bbe0a1d873e7729
+    PREP-DONE
+- Session tooling notes (for future agents): wsl.exe strips backslashes and dollar signs from inline `bash -lc` strings -> write LF script files with the file tool and run `wsl -d Ubuntu-24.04 -- bash < script.sh`; `docker exec -i` eats script stdin, use -i only for `kubectl apply -f -`.
+- Lab left READY for the demo: main at e2aa4017 (version 1.0), pipeline #118 green, app pod on digest cccc877b..., GUIs forwarded, dev1 clone clean on main. A persistent `wsl -d Ubuntu-24.04 -- sleep infinity` background session holds the VM open for this agent session; for the live demo the human must keep an Ubuntu window open.
