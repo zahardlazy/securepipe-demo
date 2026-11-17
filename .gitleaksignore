@@ -10,3 +10,9 @@
 #   Neu secret nay bi xoa khoi app.py, HAY XOA 2 dong duoi day.
 app/app.py:aws-access-token:10
 app/app.py:generic-api-key:11
+
+# Historical fake/demo secrets already reviewed and accepted.
+# Exact Gitleaks fingerprints; do not convert these to path allowlists.
+740906f56485a15ce149b9d1a136703d968ccc2d:onprem/demo/leak-fixture.txt:aws-access-token:2
+d5d2544f1fe8a60629b72a181f207347660d471b:AGENTS.md:aws-access-token:71
+d5d2544f1fe8a60629b72a181f207347660d471b:onprem/docs/RUNLOG.md:aws-access-token:57
