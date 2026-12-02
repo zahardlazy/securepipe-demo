@@ -10,6 +10,7 @@ workflow:
 stages:
   - secrets
   - sast-sca
+  - sonarqube
   - gate
   - dojo-report
   - build
@@ -55,8 +56,8 @@ semgrep:
     - semgrep --version
     # reuse the repo ignore file
     - test -f .semgrepignore
-    - semgrep scan --config auto --sarif --output semgrep-results.sarif || true
-    - semgrep scan --config auto --json --output semgrep-results.json || true
+    - bash onprem/ci/scripts/run_semgrep.sh sarif semgrep-results.sarif
+    - bash onprem/ci/scripts/run_semgrep.sh json semgrep-results.json
     - test -s semgrep-results.sarif && test -s semgrep-results.json
     - |
       python3 -c "import json;d=json.load(open('semgrep-results.json'));print('Semgrep findings:',len(d.get('results',[])))"
@@ -142,7 +143,7 @@ kaniko-build:
       JSONEOF
     # build + push by tag, digest captured for the dotenv artifact
     - |
-      /kaniko/executor --context "$CI_PROJECT_DIR" --dockerfile "$CI_PROJECT_DIR/Dockerfile" --destination "$IMAGE_DEST:$CI_COMMIT_SHORT_SHA" --digest-file "$CI_PROJECT_DIR/.kaniko-tmp/image-digest"
+      /kaniko/executor --context "$CI_PROJECT_DIR" --dockerfile "$CI_PROJECT_DIR/Dockerfile" --destination "$IMAGE_DEST:$CI_COMMIT_SHORT_SHA-$CI_JOB_ID" --digest-file "$CI_PROJECT_DIR/.kaniko-tmp/image-digest"
     - test -s "$CI_PROJECT_DIR/.kaniko-tmp/image-digest"
     - |
       echo "IMAGE_DIGEST=$(cat "$CI_PROJECT_DIR/.kaniko-tmp/image-digest")" > "$CI_PROJECT_DIR/build.env"

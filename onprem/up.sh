@@ -34,6 +34,13 @@ else
     ./vault-unseal.sh
 fi
 
+# SonarQube Community Build runs as a separate Compose project. Bootstrap is
+# idempotent and stores only the scanner token in Vault; local secrets stay in
+# onprem/sonarqube/.env (gitignored).
+if [ -f sonarqube/compose.yaml ]; then
+    bash scripts/sonarqube-init.sh
+fi
+
 # harbor (installed at ~/harbor by onprem/scripts/task3-harbor-setup.sh)
 HARBOR_COMPOSE="$HOME/harbor/docker-compose.yml"
 if [ -f "$HARBOR_COMPOSE" ]; then
@@ -55,13 +62,16 @@ fi
 KUBECTL="$HOME/.local/bin/kubectl"
 if docker ps -a --format '{{.Names}}' | grep -q '^k3d-securepipe-server-0$'; then
     docker start k3d-securepipe-server-0 k3d-securepipe-serverlb >/dev/null
-    printf 'waiting for k3d node Ready: '
-    "$KUBECTL" wait --for=condition=Ready node/k3d-securepipe-server-0 --timeout=180s >/dev/null
-    echo ready
+    bash scripts/task1-k3d-agents.sh
     printf 'waiting for kyverno pods: '
     "$KUBECTL" wait --for=condition=Ready pod -l app.kubernetes.io/instance=kyverno -n kyverno --timeout=180s >/dev/null
     echo ready
-    echo "k3d cluster securepipe is up (kyverno pods Ready)"
+    # The reports controller can scan before Harbor is reachable after a cold boot.
+    # Restart it only after the registry is healthy so PolicyReports are regenerated
+    # against the real signed referrers instead of retaining stale failures.
+    "$KUBECTL" -n kyverno rollout restart deployment/kyverno-reports-controller >/dev/null
+    "$KUBECTL" -n kyverno rollout status deployment/kyverno-reports-controller --timeout=180s >/dev/null
+    echo "k3d cluster securepipe is up (kyverno pods Ready, reports refreshed)"
 else
     echo "k3d cluster securepipe not found - skipping (create it with onprem/scripts/task1-k3d.sh)"
 fi

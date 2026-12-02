@@ -9,8 +9,21 @@ from pathlib import Path
 H = Path.home()
 CTX = ssl.create_default_context(cafile=str(H / ".local/share/mkcert/rootCA.pem"))
 GL = "https://gitlab.lab.local/api/v4/projects/1"
-DASH = "http://127.0.0.1:18091"
-ROOT = (H / "secrets/gitlab-pat").read_text().strip()
+
+
+def dashboard_url(env_path=None):
+    path = Path(env_path) if env_path else H / "securepipe-demo/onprem/dashboard/.env"
+    port = "18092"
+    if path.exists():
+        for line in path.read_text().splitlines():
+            line = line.strip()
+            if line.startswith("PORT="):
+                port = line.split("=", 1)[1].strip()
+                break
+    return f"http://127.0.0.1:{port}"
+
+
+DASH = dashboard_url()
 
 
 def req(method, url, token=None, body=None, ctx=CTX):
@@ -50,14 +63,15 @@ def start(mode, branch):
 
 
 def main():
+    root = (H / "secrets/gitlab-pat").read_text().strip()
     mode = sys.argv[1]
     pid, iid = start(mode, sys.argv[2] if len(sys.argv) > 2 else None)
     print(f"pipeline #{pid}\n")
     t0, last_sig, streak, persistent, finished_polls = time.time(), None, {}, [], 0
     edge_issues = []
     while True:
-        _, p = req("GET", f"{GL}/pipelines/{pid}", ROOT)
-        _, jobs = req("GET", f"{GL}/pipelines/{pid}/jobs?per_page=100", ROOT)
+        _, p = req("GET", f"{GL}/pipelines/{pid}", root)
+        _, jobs = req("GET", f"{GL}/pipelines/{pid}/jobs?per_page=100", root)
         gl = {j["name"]: j["status"] for j in jobs}
         _, snap = req("GET", f"{DASH}/api/state")
         dp = (snap.get("pipeline") or {})
@@ -116,4 +130,5 @@ def main():
         print(f"\nMR iid={iid}")
 
 
-main()
+if __name__ == "__main__":
+    main()

@@ -17,17 +17,21 @@ mkdir -p "$LOGDIR"
 kubectl get node k3d-securepipe-server-0 >/dev/null 2>&1 \
     || { echo "ERROR: k3d cluster not reachable (run onprem/up.sh)" >&2; exit 1; }
 
-# stop only OUR previous port-forwards (never anything else)
+# stop only OUR previous supervisors/forwards (never anything else)
 for PF in headlamp policy-reporter-ui securepipe-app; do
+    if [ -f "$LOGDIR/$PF.pid" ]; then
+        kill "$(cat "$LOGDIR/$PF.pid")" 2>/dev/null || true
+    fi
     PIDS=$(pgrep -f "kubectl port-forward --address 127.0.0.1 .*${PF}" || true)
     [ -n "$PIDS" ] && kill $PIDS 2>/dev/null || true
 done
 sleep 1
 
+SUPERVISOR="$(cd "$(dirname "$0")" && pwd)/port-forward-supervisor.sh"
 start() { # <name> <namespace> <svc> <localport> <svcport>
     local name="$1" ns="$2" svc="$3" lp="$4" sp="$5"
     kubectl -n "$ns" get svc "$svc" >/dev/null 2>&1 || { echo "ERROR: svc/$svc not in ns $ns" >&2; return 1; }
-    nohup kubectl -n "$ns" port-forward --address 127.0.0.1 "svc/$svc" "${lp}:${sp}" \
+    nohup bash "$SUPERVISOR" "$name" "$ns" "$svc" "$lp" "$sp" "$LOGDIR/$name.log" \
         >"$LOGDIR/$name.log" 2>&1 </dev/null &
     disown
     echo $! > "$LOGDIR/$name.pid"

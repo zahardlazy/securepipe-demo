@@ -142,7 +142,12 @@ def main():
     # ------------------------------------------------------------------
     # 2. Semgrep (SAST) — ERROR ngoai baseline -> fail
     # ------------------------------------------------------------------
-    semgrep = parse_semgrep(load_json(args.semgrep))
+    semgrep_data = load_json(args.semgrep)
+    semgrep_errors = semgrep_data.get("errors") or []
+    if semgrep_errors:
+        print("::error::SEMGREP CHAN — scanner bao {} loi parse; gate fail-closed".format(len(semgrep_errors)))
+        violations.append("Semgrep parse errors ({})".format(len(semgrep_errors)))
+    semgrep = parse_semgrep(semgrep_data)
     baseline = load_baseline(args.baseline)
     semgrep_fail = [f for f in semgrep if f["severity"] in SEMGREP_FAIL]
     semgrep_warn = [f for f in semgrep if f["severity"] not in SEMGREP_FAIL and f["severity"] in {"WARNING"}]

@@ -1,0 +1,5 @@
+# Scratch scripts and local runtime state are not source.
+tmp/
+demo-live/run/
+demo-live/__pycache__/
+tests/__pycache__/
