@@ -115,6 +115,9 @@ sonarqube:
       aud: https://vault.lab.local
   variables:
     SONAR_HOST_URL: https://sonarqube.lab.local
+    # SonarQube's new-code period is computed from git blame, and the runner's
+    # default shallow clone leaves every file without blame history.
+    GIT_DEPTH: 0
   script:
     - set -o pipefail
     - test -f /usr/local/share/ca-certificates/lab-rootCA.crt
