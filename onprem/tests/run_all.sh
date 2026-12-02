@@ -3,7 +3,7 @@ set -uo pipefail
 cd "$HOME/securepipe-demo"
 chmod +x onprem/tests/*.sh
 fail=0
-for t in onprem/tests/test_headlamp_rbac.sh onprem/tests/test_dojo_health.sh onprem/tests/test_policy_reports.sh onprem/tests/test_semgrep_scan.sh onprem/tests/test_endpoints.sh onprem/tests/test_portforward_recovery.sh onprem/tests/test_cluster_workers.sh onprem/tests/test_signed_commit.sh onprem/tests/test_harbor_immutability.sh onprem/tests/test_harbor_scanner.sh; do
+for t in onprem/tests/test_headlamp_rbac.sh onprem/tests/test_dojo_health.sh onprem/tests/test_policy_reports.sh onprem/tests/test_semgrep_scan.sh onprem/tests/test_endpoints.sh onprem/tests/test_portforward_recovery.sh onprem/tests/test_cluster_workers.sh onprem/tests/test_signed_commit.sh onprem/tests/test_harbor_immutability.sh onprem/tests/test_harbor_scanner.sh onprem/tests/test_sonarqube.sh; do
     echo "=== $t ==="
     bash "$t" || fail=1
 done

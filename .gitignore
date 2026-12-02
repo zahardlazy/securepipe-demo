@@ -23,3 +23,6 @@ infra/crash.log
 infra/crash.*.log
 infra/terraform.tfvars
 infra/*.auto.tfvars
+
+# Local read-only dashboard credential file (robot accounts, Vault token).
+onprem/dashboard/.env
