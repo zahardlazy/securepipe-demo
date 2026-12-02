@@ -1,0 +1,75 @@
+name: AWS Lab Plan (OIDC, no apply)
+
+on:
+  workflow_dispatch:
+    inputs:
+      container_image:
+        description: SecurePipe ECR image pinned as repository@sha256:64_lowercase_hex
+        required: true
+        type: string
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: aws-lab-plan
+
+jobs:
+  plan:
+    name: Plan isolated AWS lab (no apply)
+    runs-on: ubuntu-latest
+    environment: aws-lab
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION || 'ap-southeast-1' }}
+      AWS_LAB_ACCOUNT_ID: ${{ vars.AWS_LAB_ACCOUNT_ID }}
+      AWS_ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+      CONTAINER_IMAGE: ${{ inputs.container_image }}
+      GITHUB_OIDC_PROVIDER_ARN: ${{ vars.AWS_GITHUB_OIDC_PROVIDER_ARN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate required GitHub configuration
+        run: |
+          set -euo pipefail
+          [[ "$AWS_LAB_ACCOUNT_ID" =~ ^[0-9]{12}$ ]] || { echo 'AWS_LAB_ACCOUNT_ID is missing or invalid.'; exit 1; }
+          [[ "$AWS_ROLE_ARN" == arn:aws:iam::*:role/* ]] || { echo 'AWS_DEPLOY_ROLE_ARN is missing or invalid.'; exit 1; }
+          [[ "$GITHUB_OIDC_PROVIDER_ARN" == arn:aws:iam::*:oidc-provider/token.actions.githubusercontent.com ]] || { echo 'AWS_GITHUB_OIDC_PROVIDER_ARN is missing or invalid.'; exit 1; }
+          [[ "$CONTAINER_IMAGE" =~ ^[^[:space:]]+@sha256:[0-9a-f]{64}$ ]] || { echo 'container_image must be digest-pinned.'; exit 1; }
+
+      - name: Configure AWS credentials (keyless OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          role-session-name: securepipe-plan-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Verify OIDC caller is the approved lab account
+        run: bash infra/scripts/check-aws-account.sh
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.9.8
+          terraform_wrapper: false
+
+      - name: Terraform format and validate
+        working-directory: infra
+        run: |
+          terraform fmt -check -recursive
+          terraform init -input=false
+          terraform validate
+
+      # No remote backend is assumed, and refresh is disabled: this is a
+      # configuration-only creation plan, not an apply against unknown state.
+      - name: Terraform plan (never apply)
+        working-directory: infra
+        run: |
+          terraform plan -input=false -refresh=false \
+            -var='local_mode=false' \
+            -var="aws_account_id=$AWS_LAB_ACCOUNT_ID" \
+            -var="aws_region=$AWS_REGION" \
+            -var="container_image=$CONTAINER_IMAGE" \
+            -var='manage_github_oidc_provider=false' \
+            -var="github_oidc_provider_arn=$GITHUB_OIDC_PROVIDER_ARN" \
+            -var='github_repository=zahardlazy/securepipe-demo' \
+            -var='github_ref=refs/heads/main'
