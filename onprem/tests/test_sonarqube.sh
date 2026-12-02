@@ -38,6 +38,11 @@ sonar_api() {
     "${CURL[@]}" --config <(printf 'header = "Authorization: Basic %s"\n' "$basic") "$SONAR_URL$path"
 }
 
+sonar_ncloc() {
+    sonar_api "$1" "/api/measures/component?component=$PROJECT_KEY&metricKeys=ncloc" \
+        | jq -er '.component.measures[] | select(.metric == "ncloc") | .value'
+}
+
 vault_sonar_token() {
     local root basic
     [ -r "$HOME/secrets/vault-root-token" ] || fail "Vault root token file is unavailable"
@@ -59,13 +64,17 @@ check_core() {
     "${COMPOSE[@]}" config --quiet
     wait_healthy
 
-    local image digest
+    # Compose pulls by digest, so the image has no local tag to inspect by name;
+    # resolve it through the running container's image id instead.
+    local image image_id digest
     image="$(docker inspect --format '{{.Config.Image}}' sonarqube)"
-    digest="$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' sonarqube | grep -F 'sonarqube:26.10.0.133078-community@sha256:f95aaa9016dd4e92c7d70691167a6d96dbb5d8acffd61eba1cb4335d364a7840' || true)"
+    image_id="$(docker inspect --format '{{.Image}}' sonarqube)"
+    digest="$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image_id" | grep -F 'sha256:f95aaa9016dd4e92c7d70691167a6d96dbb5d8acffd61eba1cb4335d364a7840' || true)"
     [ -n "$digest" ] || fail "SonarQube is not running the pinned Community Build digest ($image)"
     pass "SonarQube image is pinned to $digest"
 
-    digest="$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' sonarqube-db | grep -F 'postgres:17.7-alpine3.23@sha256:bb377b7239d2774ac8cc76f481596ce96c5a6b5e9d141f6d0a0ee371a6e7c0f2' || true)"
+    image_id="$(docker inspect --format '{{.Image}}' sonarqube-db)"
+    digest="$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image_id" | grep -F 'sha256:bb377b7239d2774ac8cc76f481596ce96c5a6b5e9d141f6d0a0ee371a6e7c0f2' || true)"
     [ -n "$digest" ] || fail "PostgreSQL is not running the pinned digest"
     pass "PostgreSQL image is pinned to $digest"
 
@@ -75,29 +84,32 @@ check_core() {
         || fail "SonarQube publishes a host port instead of using edge TLS"
     pass "SonarQube is lab-network-only with no published host port"
 
-    local health version token project analyses measures gate ncloc analysis_key
-    health="$("${CURL[@]}" "$SONAR_URL/api/system/health")"
-    printf '%s' "$health" | jq -e '.health == "UP"' >/dev/null || fail "SonarQube health is not UP"
+    local health version token analyses measures gate ncloc analysis_key
+    # /api/system/health needs admin since 26.10; /api/system/status is the
+    # anonymous endpoint that reports the same readiness plus the version.
+    health="$("${CURL[@]}" "$SONAR_URL/api/system/status")"
+    printf '%s' "$health" | jq -e '.status == "UP"' >/dev/null || fail "SonarQube status is not UP"
     version="$(printf '%s' "$health" | jq -r '.version')"
     case "$version" in 26.10.*) ;; *) fail "unexpected SonarQube version: $version" ;; esac
-    pass "edge TLS /api/system/health is UP (version $version)"
+    pass "edge TLS /api/system/status is UP (version $version)"
 
     token="$(vault_sonar_token)"
-    project="$(sonar_api "$token" '/api/projects/search?projects=securepipe-demo')"
-    printf '%s' "$project" | jq -e '.components | length == 1 and .[0].key == "securepipe-demo"' >/dev/null \
-        || fail "SonarQube project securepipe-demo is missing"
-    pass "SonarQube project securepipe-demo exists"
+    # SonarQube 26.x renamed the measures parameter to "component" (/api/measures/component
+    # rejects componentKey), and /api/projects/search needs project Browse rights that the
+    # scanner token deliberately lacks. The measures response identifies the component, so
+    # it proves existence without widening the CI credential.
+    measures="$(sonar_api "$token" "/api/measures/component?component=$PROJECT_KEY&metricKeys=ncloc,alert_status")"
+    printf '%s' "$measures" | jq -e --arg key "$PROJECT_KEY" '.component.key == $key' >/dev/null \
+        || fail "SonarQube project $PROJECT_KEY is missing: $(printf '%s' "$measures" | jq -c '.errors // .')"
+    ncloc="$(printf '%s' "$measures" | jq -r '.component.measures[] | select(.metric == "ncloc") | .value')"
+    [[ "$ncloc" =~ ^[0-9]+$ ]] && [ "$ncloc" -gt 0 ] || fail "analysis contains no lines of code"
+    pass "project $PROJECT_KEY is readable with the CI token ($ncloc lines of code)"
 
     analyses="$(sonar_api "$token" "/api/project_analyses/search?project=$PROJECT_KEY&ps=1")"
     printf '%s' "$analyses" | jq -e '.analyses | length > 0' >/dev/null \
         || fail "no completed SonarQube analysis exists"
     analysis_key="$(printf '%s' "$analyses" | jq -r '.analyses[0].key')"
     pass "completed analysis $analysis_key exists"
-
-    measures="$(sonar_api "$token" "/api/measures/component?componentKey=$PROJECT_KEY&metricKeys=ncloc,alert_status")"
-    ncloc="$(printf '%s' "$measures" | jq -r '.component.measures[] | select(.metric == "ncloc") | .value')"
-    [[ "$ncloc" =~ ^[0-9]+$ ]] && [ "$ncloc" -gt 0 ] || fail "analysis contains no lines of code"
-    pass "analysis contains $ncloc lines of code"
 
     gate="$(sonar_api "$token" "/api/qualitygates/project_status?projectKey=$PROJECT_KEY")"
     printf '%s' "$gate" | jq -e '.projectStatus.status == "OK"' >/dev/null \
@@ -110,7 +122,7 @@ check_restart() {
     token="$(vault_sonar_token)"
     before="$(sonar_api "$token" "/api/project_analyses/search?project=$PROJECT_KEY&ps=1")"
     before_key="$(printf '%s' "$before" | jq -r '.analyses[0].key')"
-    before_ncloc="$(sonar_api "$token" "/api/measures/component?componentKey=$PROJECT_KEY&metricKeys=ncloc" | jq -r '.component.measures[0].value')"
+    before_ncloc="$(sonar_ncloc "$token")"
 
     echo "Recreating SonarQube containers without deleting volumes..."
     "${COMPOSE[@]}" down
@@ -120,7 +132,7 @@ check_restart() {
     after="$(sonar_api "$token" "/api/project_analyses/search?project=$PROJECT_KEY&ps=100")"
     printf '%s' "$after" | jq -e --arg key "$before_key" '.analyses[] | select(.key == $key)' >/dev/null \
         || fail "analysis $before_key was lost across restart"
-    after_ncloc="$(sonar_api "$token" "/api/measures/component?componentKey=$PROJECT_KEY&metricKeys=ncloc" | jq -r '.component.measures[0].value')"
+    after_ncloc="$(sonar_ncloc "$token")"
     [ "$before_ncloc" = "$after_ncloc" ] || fail "line count changed across restart ($before_ncloc -> $after_ncloc)"
     pass "analysis $before_key and $after_ncloc lines of code persisted across container recreation"
 }

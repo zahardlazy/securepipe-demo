@@ -52,7 +52,9 @@ services:
       - sonarqube-extensions:/opt/sonarqube/extensions
       - sonarqube-logs:/opt/sonarqube/logs
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9000/api/system/health | grep -q '\"health\":\"UP\"'"]
+      # /api/system/health requires admin since 26.10, so the anonymous status
+      # endpoint is the only credential-free readiness signal inside the container.
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9000/api/system/status | grep -q '\"status\":\"UP\"'"]
       interval: 15s
       timeout: 10s
       retries: 20

@@ -6,7 +6,7 @@
 set -euo pipefail
 umask 077
 
-REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SONAR_DIR="$REPO/onprem/sonarqube"
 ENV_FILE="$SONAR_DIR/.env"
 CA="$HOME/lab-certs/lab-rootCA.pem"
@@ -56,7 +56,7 @@ docker network inspect lab >/dev/null 2>&1 || docker network create lab
 
 attempt=0
 until curl -fsS --cacert "$CA" --resolve sonarqube.lab.local:443:127.0.0.1 \
-    "$SONAR_URL/api/system/health" | jq -e '.health == "UP"' >/dev/null 2>&1; do
+    "$SONAR_URL/api/system/status" | jq -e '.status == "UP"' >/dev/null 2>&1; do
     attempt=$((attempt + 1))
     [ "$attempt" -lt 90 ] || { echo "ERROR: SonarQube did not become healthy through edge TLS" >&2; exit 1; }
     sleep 2
@@ -76,7 +76,7 @@ if ! sonar_api admin "$SONAR_ADMIN_PASSWORD" GET /api/users/current >/dev/null 2
     sonar_api admin admin POST /api/users/change_password \
         --data-urlencode "login=admin" \
         --data-urlencode "password=$SONAR_ADMIN_PASSWORD" \
-        --data-urlencode "oldPassword=admin" >/dev/null
+        --data-urlencode "previousPassword=admin" >/dev/null
     echo "Changed the default SonarQube administrator password"
 fi
 sonar_api admin "$SONAR_ADMIN_PASSWORD" GET /api/users/current >/dev/null
@@ -91,14 +91,24 @@ if ! sonar_api admin "$SONAR_ADMIN_PASSWORD" GET '/api/users/search?q=securepipe
         --data-urlencode "password=$SONAR_CI_PASSWORD" \
         --data-urlencode "local=true" >/dev/null
 fi
-sonar_api admin "$SONAR_ADMIN_PASSWORD" POST /api/users/update_password \
-    --data-urlencode "login=securepipe-ci" \
-    --data-urlencode "password=$SONAR_CI_PASSWORD" >/dev/null
+# /api/users/update_password was removed in SonarQube 26.x, so a scanner account
+# whose password no longer matches .env is recreated instead of reset.
+if ! sonar_api securepipe-ci "$SONAR_CI_PASSWORD" GET /api/users/current >/dev/null 2>&1; then
+    sonar_api admin "$SONAR_ADMIN_PASSWORD" POST /api/users/delete \
+        --data-urlencode "login=securepipe-ci" >/dev/null 2>&1 || true
+    sonar_api admin "$SONAR_ADMIN_PASSWORD" POST /api/users/create \
+        --data-urlencode "login=securepipe-ci" \
+        --data-urlencode "name=SecurePipe CI" \
+        --data-urlencode "email=ci@lab.local" \
+        --data-urlencode "password=$SONAR_CI_PASSWORD" \
+        --data-urlencode "local=true" >/dev/null
+fi
+sonar_api securepipe-ci "$SONAR_CI_PASSWORD" GET /api/users/current >/dev/null
 
-group_id="$(sonar_api admin "$SONAR_ADMIN_PASSWORD" GET '/api/user_groups/search?q=sonar-users&ps=100' \
-    | jq -er '.groups[] | select(.name == "sonar-users") | .id')"
+# SonarQube 26.x: add_user rejects the default group, and the gate endpoints take
+# gateName (the numeric gateId form was removed).
 sonar_api admin "$SONAR_ADMIN_PASSWORD" POST /api/user_groups/add_user \
-    --data-urlencode "groupId=$group_id" \
+    --data-urlencode "name=sonar-users" \
     --data-urlencode "login=securepipe-ci" >/dev/null 2>&1 || true
 
 sonar_api admin "$SONAR_ADMIN_PASSWORD" GET "/api/projects/search?projects=$PROJECT_KEY" \
@@ -108,23 +118,30 @@ sonar_api admin "$SONAR_ADMIN_PASSWORD" GET "/api/projects/search?projects=$PROJ
         --data-urlencode "project=$PROJECT_KEY" \
         --data-urlencode "visibility=private" >/dev/null
 
+# SonarQube 26.x: the scanner account can push an analysis with "scan" alone, but reading
+# back measures/quality-gate data needs the project-level User and CodeViewer permissions.
+for permission in user codeviewer; do
+    sonar_api admin "$SONAR_ADMIN_PASSWORD" POST /api/permissions/add_user \
+        --data-urlencode "login=securepipe-ci" \
+        --data-urlencode "projectKey=$PROJECT_KEY" \
+        --data-urlencode "permission=$permission" >/dev/null
+done
+
 # Lab gate: block a new-code security rating worse than C. Critical dependency
 # CVEs remain enforced by the existing Trivy quality-gate job.
-gate_id="$(sonar_api admin "$SONAR_ADMIN_PASSWORD" GET /api/qualitygates/list \
-    | jq -r '.qualitygates[] | select(.name == "securepipe-gate") | .id')"
-if [ -z "$gate_id" ]; then
-    gate_id="$(sonar_api admin "$SONAR_ADMIN_PASSWORD" POST /api/qualitygates/create \
-        --data-urlencode "name=securepipe-gate" | jq -er '.id')"
-fi
-sonar_api admin "$SONAR_ADMIN_PASSWORD" GET "/api/qualitygates/show?id=$gate_id" \
+sonar_api admin "$SONAR_ADMIN_PASSWORD" GET /api/qualitygates/list \
+    | jq -e '.qualitygates[] | select(.name == "securepipe-gate")' >/dev/null 2>&1 \
+    || sonar_api admin "$SONAR_ADMIN_PASSWORD" POST /api/qualitygates/create \
+        --data-urlencode "name=securepipe-gate" >/dev/null
+sonar_api admin "$SONAR_ADMIN_PASSWORD" GET '/api/qualitygates/show?name=securepipe-gate' \
     | jq -e '.conditions[] | select(.metric == "new_security_rating")' >/dev/null 2>&1 \
     || sonar_api admin "$SONAR_ADMIN_PASSWORD" POST /api/qualitygates/create_condition \
-        --data-urlencode "gateId=$gate_id" \
+        --data-urlencode "gateName=securepipe-gate" \
         --data-urlencode "metric=new_security_rating" \
         --data-urlencode "op=GT" \
         --data-urlencode "error=3" >/dev/null
 sonar_api admin "$SONAR_ADMIN_PASSWORD" POST /api/qualitygates/select \
-    --data-urlencode "gateId=$gate_id" \
+    --data-urlencode "gateName=securepipe-gate" \
     --data-urlencode "projectKey=$PROJECT_KEY" >/dev/null
 
 # Rotate only this scanner token. Values are never echoed or written to the repo.
@@ -164,8 +181,10 @@ cat <<'JSON' | vault_write /v1/auth/jwt/role/gitlab-ci-sonarqube
   }
 }
 JSON
+# kv-v2 rejects an unwrapped payload with "no data provided", so the secret goes
+# in under the required "data" key.
 SONAR_TOKEN="$SONAR_TOKEN" jq -n \
-    '{token: env.SONAR_TOKEN, host_url: "https://sonarqube.lab.local", project_key: "securepipe-demo"}' \
+    '{data: {token: env.SONAR_TOKEN, host_url: "https://sonarqube.lab.local", project_key: "securepipe-demo"}}' \
     | vault_write /v1/kv/data/ci/sonarqube
 
 echo "SonarQube scanner token stored in Vault at kv/ci/sonarqube (value not printed)"
