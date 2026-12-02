@@ -17,12 +17,19 @@ mkdir -p "$LOGDIR"
 kubectl get node k3d-securepipe-server-0 >/dev/null 2>&1 \
     || { echo "ERROR: k3d cluster not reachable (run onprem/up.sh)" >&2; exit 1; }
 
-# stop only OUR previous supervisors/forwards (never anything else)
-for PF in headlamp policy-reporter-ui securepipe-app; do
-    if [ -f "$LOGDIR/$PF.pid" ]; then
-        kill "$(cat "$LOGDIR/$PF.pid")" 2>/dev/null || true
+# Stop only our own previous supervisors and forwards, then rebind cleanly.
+# Two different keys are needed: the supervisor is tracked by its pid file (named
+# after the start() label below), while the live kubectl child is tracked by the
+# local port it holds. Matching the child on service name alone is not enough -
+# a forward started by hand against svc/policy-reporter still owns 18082, so the
+# new svc/policy-reporter-ui child fails to bind and the port serves the API's 404.
+for NAME in headlamp policy-reporter app; do
+    if [ -f "$LOGDIR/$NAME.pid" ]; then
+        kill "$(cat "$LOGDIR/$NAME.pid")" 2>/dev/null || true
     fi
-    PIDS=$(pgrep -f "kubectl port-forward --address 127.0.0.1 .*${PF}" || true)
+done
+for LP in 14466 18082 18080; do
+    PIDS=$(pgrep -f "port-forward --address 127\.0\.0\.1 svc/[A-Za-z0-9-]+ ${LP}:" || true)
     [ -n "$PIDS" ] && kill $PIDS 2>/dev/null || true
 done
 sleep 1

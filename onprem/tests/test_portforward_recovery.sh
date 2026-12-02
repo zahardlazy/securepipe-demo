@@ -2,7 +2,9 @@
 set -euo pipefail
 PORT=18080
 URL="http://127.0.0.1:$PORT/"
-PID=$(pgrep -f '^kubectl -n securepipe-app port-forward --address 127.0.0.1 svc/securepipe-app 18080:80$' | head -1 || true)
+# No ^ anchor: the supervisor starts kubectl through PATH, so the command line
+# records the resolved path (/home/.../.local/bin/kubectl), not a bare "kubectl".
+PID=$(pgrep -f 'kubectl -n securepipe-app port-forward --address 127.0.0.1 svc/securepipe-app 18080:80$' | head -1 || true)
 if [ -z "$PID" ]; then
     echo "FAIL: no app port-forward process to supervise"
     exit 1
