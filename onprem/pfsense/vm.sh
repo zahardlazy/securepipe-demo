@@ -79,6 +79,15 @@ PY
     disown
 }
 
+# QEMU's default MACs are shared by countless VMs, and Netgate derives the device
+# identity (and with it any pfSense Plus entitlement) from them. Each install gets
+# its own random pair, kept next to the disk.
+nic_mac() { # <index>
+    local f="$RUNTIME/mac$1"
+    [ -s "$f" ] || od -An -N3 -tx1 /dev/urandom | awk '{printf "52:54:00:%s:%s:%s\n",$1,$2,$3}' > "$f"
+    cat "$f"
+}
+
 qemu_base() {
     printf '%s\n' \
         qemu-system-x86_64 \
@@ -87,18 +96,19 @@ qemu_base() {
         -accel kvm -cpu host \
         -drive "file=$DISK,if=virtio,format=qcow2" \
         -netdev "tap,id=net0,ifname=$WAN_TAP,script=no,downscript=no" \
-        -device "e1000,netdev=net0" \
+        -device "e1000,netdev=net0,mac=$(nic_mac 0)" \
         -netdev "tap,id=net1,ifname=$LAN_TAP,script=no,downscript=no" \
-        -device "e1000,netdev=net1" \
+        -device "e1000,netdev=net1,mac=$(nic_mac 1)" \
         -display none \
         -serial "unix:$SOLE,server=on,wait=off" \
-        -monitor none
+        -vga std \
+        -monitor "unix:$RUNTIME/monitor.sock,server=on,wait=off"
 }
 
 launch() { # <boot-arg...>
     local args=()
     while IFS= read -r a; do args+=("$a"); done < <(qemu_base)
-    [ -f "$CD" ] && [ "${1:-}" = cd ] && args+=(-cdrom "$CD" -boot d)
+    [ -f "$CD" ] && [ "${1:-}" = cd ] && args+=(-cdrom "$CD" -boot once=d)
     [ "${1:-}" = disk ] && args+=(-boot c)
     "${args[@]}" >/dev/null 2>&1 &
     echo $! > "$PIDF"

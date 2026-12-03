@@ -51,7 +51,7 @@ if printf %s "$SRC" | grep -qE '^https?://'; then
     mv "$DEST.part" "$DEST"
 else
     [ -f "$SRC" ] || die "no such file: $SRC"
-    [ -nt "$DEST" ] || [ ! -f "$DEST" ] && cp -f "$SRC" "$DEST"
+    if [ ! -f "$DEST" ] || [ "$SRC" -nt "$DEST" ]; then cp -f "$SRC" "$DEST"; fi
 fi
 
 actual=$(sha256sum "$DEST" | cut -d' ' -f1)

@@ -48,7 +48,7 @@ pass "image verified: $(cat "$RUNTIME/image-verified")"
 
 echo "--- guest ---"
 QPID=$(pgrep -f 'qemu-system-x86_64 -name securepipe-pfsense' | head -1)
-if grep -qa 'accel kvm' "/proc/$QPID/cmdline" 2>/dev/null; then
+if tr '\0' ' ' <"/proc/$QPID/cmdline" 2>/dev/null | grep -q 'accel kvm'; then
     pass "guest pid $QPID is running with the kvm accelerator"
 else
     bad "guest pid $QPID is not using kvm - $(tr '\0' ' ' </proc/$QPID/cmdline 2>/dev/null | cut -c1-90)"

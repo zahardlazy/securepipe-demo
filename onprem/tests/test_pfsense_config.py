@@ -121,6 +121,22 @@ class PfSenseConfigTests(unittest.TestCase):
             self.assertEqual((last["proto"], last["src"], last["dst"], last["dport"]),
                              ("all", None, None, None), f"{iface}: default deny must match all")
 
+    def test_merge_replaces_policy_and_keeps_identity(self):
+        base = ET.fromstring(
+            "<pfsense><version>24.6</version><system><hostname>pfSense</hostname>"
+            "<user><name>admin</name><bcrypt-hash>factory</bcrypt-hash></user>"
+            "<webgui><protocol>https</protocol></webgui></system>"
+            "<dhcpd><lan><enable/></lan></dhcpd><filter><rule><type>pass</type>"
+            "<descr>Default allow LAN to any rule</descr></rule></filter></pfsense>")
+        out = self.gen.merge(base, "$2b$new")
+        self.assertEqual(out.findtext("version"), "24.6")
+        self.assertEqual(out.findtext("system/user/bcrypt-hash"), "$2b$new")
+        self.assertIsNone(out.find("dhcpd/lan"))
+        self.assertEqual(len(out.findall("filter")), 1)
+        self.assertEqual(parse_rules(out), self.rules)
+        trackers = [r.findtext("tracker") for r in out.findall("filter/rule")]
+        self.assertEqual(len(trackers), len(set(trackers)))
+
     def test_xml_shape_pfsense_can_read(self):
         self.assertEqual(len(self.root.findall("interfaces")), 1)
         self.assertEqual(self.root.find("interfaces/wan").findtext("gateway"),

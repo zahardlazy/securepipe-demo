@@ -47,6 +47,7 @@ WAN_GW = os.environ.get("SP_PFSENSE_WAN_GW", "10.66.0.1")
 LAN_NIC = os.environ.get("SP_PFSENSE_LAN_NIC", "em1")
 WAN_NIC = os.environ.get("SP_PFSENSE_WAN_NIC", "em0")
 HOSTNAME = "securepipe-fw"
+GW_NAME = "WANGW"
 DOMAIN = "lab.local"
 
 
@@ -79,12 +80,13 @@ def sub(parent: ET.Element, tag: str, text: str | None = None) -> ET.Element:
 
 
 def interface_node(parent: ET.Element, name: str, nic: str, ip: str, mask: str,
-                   *, gateway: str | None = None) -> None:
+                   *, descr: str, gateway: str | None = None) -> None:
     # blockpriv/blockbogons are presence flags in pfSense and are left out: the
     # WAN segment of this fabric is itself RFC1918.
     iface = sub(parent, name)
     sub(iface, "enable")
     sub(iface, "if", nic)
+    sub(iface, "descr", descr)
     sub(iface, "ipaddr", ip)
     sub(iface, "subnet", mask)
     if gateway:
@@ -121,10 +123,11 @@ def build() -> ET.ElementTree:
     sub(system, "allowForceDiscovery")
 
     interfaces = sub(pf, "interfaces")
-    interface_node(interfaces, "wan", WAN_NIC, WAN_IP, WAN_MASK, gateway="V4WANGW")
+    interface_node(interfaces, "wan", WAN_NIC, WAN_IP, WAN_MASK, descr="WAN", gateway=GW_NAME)
     for index, zone in enumerate(topology.ZONES):
         interface_node(interfaces, zone_iface(index), vlan_ifname(zone),
-                       zone.gateway, netmask(zone.subnet))
+                       zone.gateway, netmask(zone.subnet),
+                       descr=zone.name.replace(" ", ""))
     # em1 itself needs no alias: pfSense brings up the parent nic when it creates
     # em1.{10,100,200}, and giving the trunk its own address would put the
     # untagged native VLAN on the routing table, which the fabric does not carry.
@@ -141,11 +144,13 @@ def build() -> ET.ElementTree:
     gateways = sub(pf, "gateways")
     gw = sub(gateways, "gateway_item")
     sub(gw, "interface", "wan")
-    sub(gw, "name", "V4WANGW")
+    sub(gw, "name", GW_NAME)
     sub(gw, "gateway", WAN_GW)
     sub(gw, "ipprotocol", "inet")
     sub(gw, "weight", "")
     sub(gw, "descr", "Upstream gateway on sp-br-wan")
+
+    sub(gateways, "defaultgw4", GW_NAME)
 
     sub(pf, "staticroutes")
     nat = sub(pf, "nat")
@@ -215,6 +220,8 @@ def endpoint(parent: ET.Element, tag: str, address: str, port: str | None = None
 def rule(parent: ET.Element, kind: str, iface: str, proto: str, src: str,
          dst: str, dport: str | None, descr: str) -> None:
     node = sub(parent, "rule")
+    # pf logs and the GUI identify a rule by its tracker, so each needs its own.
+    sub(node, "tracker", str(1700000000 + len(parent.findall("rule"))))
     sub(node, "type", kind)
     sub(node, "interface", iface)
     sub(node, "ipprotocol", "inet")
@@ -229,14 +236,57 @@ def rule(parent: ET.Element, kind: str, iface: str, proto: str, src: str,
     sub(node, "descr", descr)
 
 
+def merge(base: ET.Element, admin_hash: str | None = None) -> ET.Element:
+    """Lay the lab policy over a config.xml taken from the installed release.
+
+    The release owns the schema version, users, certificates and everything else
+    the model says nothing about; interfaces, VLANs, gateways, NAT and the whole
+    rule set are replaced, so no factory "allow LAN to any" rule survives.
+    """
+    ours = build().getroot()
+    for tag in ("interfaces", "vlans", "gateways", "staticroutes", "nat", "filter"):
+        old = base.find(tag)
+        position = len(base) if old is None else list(base).index(old)
+        if old is not None:
+            base.remove(old)
+        base.insert(position, ours.find(tag))
+    for tag in ("dhcpd", "dhcpdv6"):  # the zones are statically addressed
+        for node in base.findall(tag):
+            node.clear()
+    system, wanted = base.find("system"), ours.find("system")
+    for tag in ("hostname", "domain"):
+        node = system.find(tag)
+        (node if node is not None else sub(system, tag)).text = wanted.findtext(tag)
+    gui = system.find("webgui")
+    gui.find("protocol").text = "https"
+    if gui.find("noantilockout") is None:
+        sub(gui, "noantilockout")
+    for node in system.findall("ssh"):
+        system.remove(node)
+    system.append(wanted.find("ssh"))
+    if admin_hash:
+        admin = next(u for u in system.findall("user") if u.findtext("name") == "admin")
+        admin.find("bcrypt-hash").text = admin_hash
+    ET.indent(base)
+    return base
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", default=str(REPO / "onprem/pfsense/config.xml"))
+    ap.add_argument("--base", help="config.xml exported from the installed pfSense")
+    ap.add_argument("--admin-hash-file", help="file holding a bcrypt hash for user admin")
     args = ap.parse_args()
-    tree = build()
+    if args.base:
+        admin_hash = (Path(args.admin_hash_file).read_text().strip()
+                      if args.admin_hash_file else None)
+        tree = ET.ElementTree(merge(ET.parse(args.base).getroot(), admin_hash))
+    else:
+        tree = build()
     body = ET.tostring(tree.getroot(), encoding="unicode")
-    Path(args.out).write_text('<?xml version="1.0" encoding="utf-8"?>\n'
-                              + body + "\n")
+    out = Path(args.out)
+    out.touch(mode=0o600)  # a merged config carries password hashes and keys
+    out.write_text('<?xml version="1.0"?>\n' + body + "\n")
     passes = sum(1 for r in tree.getroot().find("filter").findall("rule")
                  if r.findtext("type") == "pass")
     blocks = sum(1 for r in tree.getroot().find("filter").findall("rule")

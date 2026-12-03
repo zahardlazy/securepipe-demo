@@ -7,7 +7,7 @@ for t in onprem/tests/test_headlamp_rbac.sh onprem/tests/test_dojo_health.sh onp
     echo "=== $t ==="
     bash "$t" || fail=1
 done
-for t in onprem/tests/test_quality_gate.py onprem/tests/test_dashboard_verifier.py onprem/tests/test_vlan_topology.py onprem/tests/test_pfsense_config.py; do
+for t in onprem/tests/test_quality_gate.py onprem/tests/test_dashboard_verifier.py onprem/tests/test_vlan_topology.py onprem/tests/test_pfsense_config.py onprem/tests/test_pfsense_policy.py; do
     echo "=== $t ==="
     python3 "$t" || fail=1
 done
