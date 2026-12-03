@@ -81,7 +81,7 @@ ensure_wan() {
     fi
     link_set_up "$WAN_BR"
     if ! ip -4 addr show dev "$WAN_BR" | grep -q "inet $WAN_GW/"; then
-        ip addr add "$WAN_NET" dev "$WAN_BR" 2>/dev/null || true
+        ip addr add "$WAN_GW/24" dev "$WAN_BR" || die "could not address $WAN_BR"
     fi
     install -d "$STATE_DIR"
     echo 1 > /proc/sys/net/ipv4/ip_forward
@@ -102,8 +102,8 @@ ensure_nat() {
     # resolve but lose every ICMP/TCP packet - which looks exactly like a VLAN
     # filtering bug. The trunk bridge is a switch: L2 forwarding is not a routing
     # decision, and pfSense is what enforces anything between zones.
-    if ! iptables -S FORWARD 2>/dev/null | grep -qF -- 'physdev-is-bridged'; then
-        iptables -A FORWARD -m physdev --physdev-is-bridged -j ACCEPT
+    if ! iptables -S FORWARD 2>/dev/null | grep -qF -- "-i $TRUNK_BR -o $TRUNK_BR"; then
+        iptables -A FORWARD -i "$TRUNK_BR" -o "$TRUNK_BR" -m physdev --physdev-is-bridged -j ACCEPT
     fi
 }
 
@@ -166,7 +166,7 @@ cmd_down() {
         ip link del "$b" 2>/dev/null || true
     done
     iptables -t nat -D POSTROUTING -s "$WAN_NET" -o eth0 -j MASQUERADE 2>/dev/null || true
-    iptables -D FORWARD -m physdev --physdev-is-bridged -j ACCEPT 2>/dev/null || true
+    iptables -D FORWARD -i "$TRUNK_BR" -o "$TRUNK_BR" -m physdev --physdev-is-bridged -j ACCEPT 2>/dev/null || true
     iptables -D FORWARD -i "$WAN_BR" -o eth0 -s "$WAN_NET" -j ACCEPT 2>/dev/null || true
     iptables -D FORWARD -o "$WAN_BR" -i eth0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT 2>/dev/null || true
     rm -rf "$STATE_DIR"
