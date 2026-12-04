@@ -1,127 +1,107 @@
-# SecurePipe on-prem — Kiến trúc đã triển khai (architecture.md)
+# SecurePipe on-prem — kiến trúc đã triển khai
 
-Trạng thái: **đã cài đặt và chạy xanh** trên MỘT máy Windows 11 + WSL2 (Ubuntu 24.04,
-~24 GB RAM). Mọi thứ đều chạy trong Docker / k3d trên Docker network `lab`; chỉ có
-container `edge` public port 443/80 ra host. Tài liệu này mô tả đúng những gì
-đang chạy và demo được; các khác biệt/giới hạn so với proposal được liệt kê ở mục 4.
+Cập nhật 2026-12-04. Chạy trên MỘT máy Windows 11 + WSL2 (Ubuntu 24.04, ~24 GB RAM).
+Mục 6 là phần chưa đạt so với đề (C1NE10.docx) — đọc trước khi demo.
 
-## 1. Sơ đồ logic (như đã cài)
+## 1. Sơ đồ
 
 ```mermaid
 flowchart LR
-    subgraph Client["Máy dev (Windows 11 + WSL2)"]
-        DEV["dev1 — VS Code Remote WSL<br/>pre-commit: Gitleaks"]
-        BR["Trình duyệt (GitLab / Harbor / Vault /<br/>DefectDojo / Headlamp / Policy Reporter)"]
+    subgraph V10["VLAN 10 Dev 192.168.1.0/24"]
+        DEV["dev .50 (network namespace sp-dev)"]
     end
-
-    subgraph Host["1 host WSL2 — Docker network `lab` (TLS: mkcert local CA qua edge)"]
-        EDGE["edge (nginx)<br/>443/80 — duy nhất 1 service public port<br/>gitlab|vault|harbor|defectdojo.lab.local"]
-        GL["GitLab CE 19.5.3<br/>SCM + CI + protected main + MR"]
-        RUNNER["gitlab-runner<br/>(Docker executor)"]
-        VAULT["HashiCorp Vault 2.2.1<br/>transit key cosign (ecdsa-p256)<br/>JWT auth role gitlab-ci (TTL 15m)<br/>KV: harbor / kubeconfig / defectdojo"]
-        HARBOR["Harbor 2.14<br/>project securepipe + robot CI"]
-        DD["DefectDojo 3.5.0<br/>product SecurePipe / engagement gitlab-ci"]
-        K3D["k3d cluster 'securepipe' (K3s v1.35)<br/>1 control-plane + 3 agents"]
-        KY["Kyverno 1.19.2 (Enforce)<br/>verifyImages (SigstoreBundle, cosignOCI11)<br/>restrict-image-registries<br/>reports-controller + lab CA"]
-        HL["Headlamp 0.46.0 (RBAC readonly+edit)<br/>Policy Reporter 3.11.2"]
-        APP["securepipe-app<br/>(image ký bởi pipeline, deploy theo digest)"]
+    FW["pfSense CE 2.9.2 (VM QEMU/KVM)<br/>trunk 802.1Q, default deny"]
+    subgraph V100["VLAN 100 Security Infra 192.168.10.0/24"]
+        GL["GitLab .10"]
+        CI["Runner .15"]
+        VA["Vault .20:8200"]
+        SQ["SonarQube .30:9000<br/>DefectDojo .30/.31:8080"]
+        HB["Harbor .40:443"]
     end
-
-    DEV -->|"1. commit (Gitleaks chặn secret)"| DEV
-    DEV -->|"2. git push HTTPS"| GL
-    GL -->|"3. trigger"| RUNNER
-    RUNNER -->|"4. JWT → ephemeral token 15m"| VAULT
-    RUNNER -->|"5a. upload findings (SARIF/JSON)"| DD
-    RUNNER -->|"5b. quality-gate (chặn CRITICAL)"| GL
-    RUNNER -->|"6-7. build (Kaniko) + SBOM (Syft)<br/>cosign sign/attest qua Vault transit"| VAULT
-    RUNNER -->|"8. push image@digest + chữ ký + attestations"| HARBOR
-    RUNNER -->|"9. kubectl deploy manifest (kubeconfig từ Vault)"| K3D
-    APP -.->|"10-11. fetch signature/attestation; verify với public key pin trong policy"| HARBOR
-    KY -->|"12. ALLOW / DENY"| APP
-    K3D --> APP
-    KY --> HL
-    BR --> EDGE
-    DEV --> EDGE
-    EDGE --> GL
-    EDGE --> VAULT
-    EDGE --> HARBOR
-    EDGE --> DD
+    subgraph V200["VLAN 200 Prod 192.168.20.0/24"]
+        K["K3s .100:6443 + workers .101-.103<br/>Kyverno Enforce"]
+    end
+    DEV -->|22, 443| FW --> GL
+    CI -->|6443| FW
+    FW --> K
+    K -->|443 pull| FW --> HB
+    CI -.->|cùng VLAN, không qua firewall| VA
+    CI -.-> SQ
+    CI -.-> HB
 ```
 
-## 2. LUỒNG DỮ LIỆU TRƯỚC / SAU (QUAN TRỌNG 1 & 2 trong C1NE10.docx)
+Nguồn sự thật của mạng: `vlan-lab/topology.py`; cấu hình pfSense sinh từ nó
+(`pfsense/gen-config.py`). Container giữ nguyên Docker network `lab` và có thêm
+card `spv0` trên VLAN (`pfsense/vlan-services.sh`).
 
-**TRƯỚC (không có supply-chain security):** dev push thẳng → build wherever →
-registry không ký → K8s chạy mọi image ai đó đưa vào. Không có rào chặn secret,
-không có SAST/SCA bắt buộc, không có chữ ký, không có policy khi deploy.
+## 2. Pipeline (GitLab lab)
 
-```mermaid
-flowchart LR
-    A["Dev workstation"] -->|"git push (secret có thể lọt)"| B["Git/GitLab"]
-    B --> C["Build không kiểm tra"]
-    C -->|"push image bất kỳ"| D["Registry"]
-    D -->|"deploy image không xác minh"| E["K8s / Cloud"]
-    F["Attacker: image giả mạo / tag repoint"] -.->|chèn| D
-```
+gitleaks → semgrep + trivy fs → SonarQube quality gate → quality gate →
+DefectDojo → Kaniko build → Syft SBOM → Trivy image → cosign sign + attest
+(khóa transit trong Vault) → cosign verify → deploy theo digest → kiểm tra Vault JWT.
 
-**SAU (SecurePipe):** mỗi mũi tên đi qua một rào chặn: Gitleaks (commit) →
-Semgrep/Trivy + quality-gate (CI) → chữ ký Cosign bằng khóa trong Vault (artifact) →
-Kyverno verifyImages Enforce + restrict-registry (runtime) → Policy Reporter/DefectDojo
-(quan sát). Chi tiết 12 luồng: bảng ở mục 3.
+Merge request chỉ chạy tới quality gate; build/ký/deploy chạy trên `main`.
 
-## 3. 12 luồng dữ liệu (C1NE10.docx ↔ thực tế đã cài)
+Job container nằm trên Docker network `lab`; tên `harbor.lab.local` và
+`k3d-securepipe-serverlb` trỏ vào bộ chuyển tiếp trong namespace của runner
+(`pfsense/front/ci.conf`), nên push image và deploy đi ra từ 192.168.10.15.
 
-| # | Luồng (docx) | Thực tế đã cài | Bằng chứng demo |
-|---|---|---|---|
-| 1 | Dev → commit, Gitleaks local | pre-commit 4.2.0 + gitleaks 8.30.1 (clone của dev1) | Scene 1: commit `AKIA…` bị CHẶN |
-| 2-3 | Dev → GitLab → Runner | HTTPS, dev1 Developer / reviewer1 Maintainer, main protected, MR pipeline | Scene 2-3 |
-| 4 | Runner → Vault JWT → cred 15m | JWT auth role `gitlab-ci` (ref main, TTL 15m), KV robot Harbor | job `vault-jwt-proof`, Vault UI |
-| 5 | Runner → scan reports / dashboard | **DefectDojo 3.5.0**: job `defectdojo-upload` (Semgrep JSON + Trivy JSON, close_old_findings, dedup) — SonarQube BỎ (Semgrep đã cover SAST, theo AGENTS.md) | dashboard https://defectdojo.lab.local |
-| 6-7 | Cosign ký qua Vault | cosign 3.1.4 `--key hashivault://cosign` (transit ecdsa-p256), attest SBOM CycloneDX + provenance SLSA L1 | pipeline graph xanh |
-| 8 | Push artifact vào Harbor | image@digest + signature + 2 attestations (OCI referrers) | Harbor UI, Scene 5 |
-| 9-12 | Deploy → K8s verify → ALLOW/DENY | k3d + Kyverno 1.19.2 Enforce: `verifyImages` (SigstoreBundle/cosignOCI11, public key export từ Vault và pin trong policy) + `restrict-image-registries`; deploy job assert imageID == digest | demo-kyverno 4/4 PASS; Headlamp Scene 7-8 |
+## 3. Secret và khóa
 
-## 4. Đã cài / chưa cài (nói thẳng)
-
-**Đã cài (đều demo được):** mkcert local CA + edge TLS; GitLab CE 19.5.3 + Runner;
-Vault 2.2.1 (transit cosign, JWT auth, KV); Harbor 2.14 (robot CI); pipeline GitLab
-(pins: gitleaks 8.30.1, semgrep 1.181.0, trivy 0.76.1, kaniko 1.24.0, syft 1.55.0,
-cosign 3.1.4, kubectl 1.35.10); quality gate (docs/accepted-findings.json);
-k3d (K3s v1.35, 1 control-plane + 3 agents) + Kyverno 1.19.2 Enforce; deploy stage; Headlamp + Policy Reporter;
-**DefectDojo 3.5.0**; GUI demo 8 cảnh; RBAC chia quyền đọc/sửa.
-
-**Chưa cài / cố ý bỏ (giới hạn — nói khi demo):**
-- **SonarQube**: bỏ theo quyết định thiết kế (Semgrep đã là SAST; tránh trùng lặp).
-- **Rekor/Fulcio (Sigstore keyless)**: không dùng — mạng lab không tin được bởi
-  Sigstore công khai; ký bằng Vault transit, `--insecure-ignore-tlog` khi verify.
-  Hệ quả: SLSA **Level 1** (không có transparency log).
-- **DefectDojo** không nối SSO; token CI nằm trong Vault KV (không phải dynamic credential).
-- **Harbor policy**: chưa bật được tag immutability/content trust/Trivy adapter; hiện enforcement là CI Trivy + Kyverno. Robot CI vẫn `duration=-1`.
-- **Signed commit**: đã có branch proof `security/signed-commit-proof` và GitLab xác minh PGP `verified`; GitLab CE không expose push-rule API để buộc mọi commit phải ký.
-- **VLAN 10/100/200, pfSense, DMZ**: chỉ có trên sơ đồ — 1 host duy nhất.
-- **AWS/GitHub pipeline** (`.github/workflows`, `infra/`): pipeline dự phòng giữ
-  nguyên, KHÔNG đụng theo AGENTS.md; demo chính là on-prem.
-- k3d single-control-plane (1 server + 3 agents, không HA control-plane); port-forward cục bộ (127.0.0.1) cho GUI thay vì ingress.
-
-## 5. Bảng so sánh ưu / nhược trước và sau SecurePipe
-
-| | TRƯỚC | SAU SecurePipe |
+| Thứ | Cách cấp | Thời hạn |
 |---|---|---|
-| Secret lộ vào git | phát hiện khi đã lịch sử | chặn NGAY tại commit (Gitleaks hook) |
-| Lỗ hổng code/deps | biết khi nào audit | chặn trước build: quality-gate fail CRITICAL/ERROR ngoài baseline ⇒ không build, không ký |
-| Artifact | ai cũng push được, tag đổi được | runtime chỉ nhận image có chữ ký/attestation hợp lệ; tag repoint ⇒ DENY |
-| Khóa ký | key file lòng vòng | khóa không bao giờ rời Vault; CI chỉ xin token 15 phút |
-| Runtime | chạy mọi image | chỉ image từ `harbor.lab.local/securepipe/*` CÓ chữ ký + attestations hợp lệ (Enforce, DENY có message) |
-| Quan sát | log rời rạc | Policy Reporter (K8s) + DefectDojo (SAST/SCA) — một chỗ cho reviewer |
-| Nhược điểm | — | 1 máy (không HA control-plane); không tlog (SLSA L1); Kyverno 1.19 ClusterPolicy API deprecated (migrate CE later); GUI local port-forward |
+| Token Vault của CI | JWT `id_token` của GitLab, role `gitlab-ci` | 15 phút |
+| Mật khẩu Harbor của CI | 2 robot `ci-blue`/`ci-green` luân phiên, ghi vào `kv/data/ci/harbor` (`securepipe-rotate.timer`, 7,5 phút) | chết trong 15 phút khi timer chạy |
+| Khóa ký | transit `cosign` trong Vault, không xuất private key | - |
+| Public key trong Kyverno | ghim trong policy, cùng timer đối soát lại với Vault | lệch tối đa 7,5 phút |
+| Pull secret của app | robot chỉ-pull (`scripts/app-pull-secret.py`) | 90 ngày |
 
-## 6. Cách tái lập (reproducible)
+Đây là xoay vòng, không phải Vault dynamic secrets engine. Nếu timer dừng, secret
+đang công bố vẫn sống (robot đặt `duration=-1`).
 
+## 4. Bằng chứng / cách kiểm
+
+```bash
+wsl.exe -d Ubuntu-24.04 -u starfall -- bash /home/starfall/securepipe-demo/onprem/tests/run_all.sh
 ```
-wsl -d Ubuntu-24.04 -- bash -lc "cd ~/securepipe-demo/onprem && ./up.sh"      # stack + k3d + unseal
-wsl -d Ubuntu-24.04 -- bash -lc "~/securepipe-demo/onprem/scripts/defectdojo-init.sh"  # idempotent
-wsl -d Ubuntu-24.04 -- bash -lc "cd ~/securepipe-demo && bash onprem/demo/demo-kyverno.sh"  # 4/4 PASS
-# git push lên gitlab main -> pipeline đầy đủ (dojo-upload -> build -> sign -> deploy)
+```bash
+wsl.exe -d Ubuntu-24.04 -u root -- bash /home/starfall/securepipe-demo/onprem/tests/test_vlan_services.sh
 ```
 
-Chi tiết từng bước: `onprem/docs/RUNLOG.md` (batch 1-12). Kịch bản đứng lớp:
-`onprem/docs/demo-script.md` + `onprem/docs/demo-gui-storyboard.md`.
+- `test_pfsense_policy.py` (root, khi chưa gắn service): 638 probe, 0 lệch so với topology.
+- `test_vlan_services.sh`: 26 PASS (dev bị chặn tới Vault/Harbor/K3s; pull image qua VLAN 200→100).
+- `test_credential_rotation.py`: secret cũ bị Harbor từ chối sau 2 vòng; public key bị sửa được khôi phục.
+- AWS: `docs/aws-fallback-proof.txt`.
+
+## 5. Khởi động lại
+
+systemd: `securepipe-lab` → `securepipe-pfsense` → `securepipe-vlan`, `securepipe-gui`,
+`securepipe-rotate.timer`. Đã kiểm qua một lần WSL tắt đột ngột ngày 2026-12-04:
+tất cả tự lên lại. Cài lại sau khi sửa script (root): `onprem/systemd/install-vlan.sh`.
+
+## 6. Chưa đạt / giới hạn
+
+- Một máy duy nhất: không HA; VLAN là ảo (bridge 802.1Q), không có switch vật lý.
+- Lưu lượng cùng VLAN không đi qua pfSense.
+- Pod (gồm Kyverno) vẫn đi Docker network; job CI gọi Vault/SonarQube qua `edge`, không qua VLAN.
+- Docker network cũ vẫn còn, nên phân vùng không phải biên cô lập tuyệt đối.
+- Harbor không chặn được pull image chưa ký (bật content trust thì chặn luôn image đã ký); chặn ở Kyverno.
+- Cổng 4443 không có dịch vụ nghe.
+- Kyverno dùng public key ghim, không tra Vault trực tiếp lúc admission.
+- Robot Harbor tĩnh `ci` cũ vẫn tồn tại (test immutability và script demo còn dùng).
+- Không có Rekor/Fulcio (ký bằng Vault, verify bỏ tlog).
+- GitLab CE không ép được mọi commit phải ký.
+- AWS fallback chạy bằng tay (Terraform); pipeline GitHub Actions OIDC chưa chạy thử.
+- `kyverno-reports-controller` nâng limit 768Mi bằng lệnh trực tiếp, chưa nằm trong helm values.
+
+## 7. Chi phí theo hạng mục demo
+
+| Hạng mục | Chi phí |
+|---|---|
+| GitLab CE + Runner, Vault, SonarQube Community, DefectDojo, Harbor, K3s, Kyverno, Headlamp, Policy Reporter | 0 đồng license (bản cộng đồng) |
+| pfSense CE | đơn hàng Netgate $0 |
+| VLAN, TLS (mkcert) | 0 |
+| Phần cứng | 1 PC có sẵn (điện) |
+| AWS fallback, một lần apply → verify → destroy | ước tính < US$0.10, chưa đối chiếu hóa đơn |
+| AWS nếu bỏ chạy cả tháng (ALB + Fargate 0.25 vCPU + IPv4 + KMS + Secrets) | ước tính thô US$45–55/tháng theo giá niêm yết nhớ được, chưa kiểm lại |
+| KMS key còn chờ xóa (2026-12-11) | không tính phí trong thời gian chờ xóa |

@@ -29,6 +29,9 @@ gitleaks:
     # a reused build directory keeps commits of other branches, and "git ."
     # scans every ref: clone afresh so only this pipeline's history is judged
     GIT_STRATEGY: clone
+    # whole history: in a shallow clone the boundary commit appears to add every
+    # file, so baseline fingerprints stop matching as the branch grows
+    GIT_DEPTH: 0
   script:
     - set -o pipefail
     # gitleaks 8.30.1 - same pin as the GitHub workflow self-test
