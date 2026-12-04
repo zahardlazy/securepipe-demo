@@ -148,6 +148,18 @@ check_alb() {
     log "$url/ -> $(curl -fsS -m 5 "$url/")"
 }
 
+stop_tasks() { # removing the load balancer can leave the old deployment's task running
+    local task
+    creds
+    for task in $(aws ecs list-tasks --region "$REGION" --cluster "$PREFIX-cluster" --query 'taskArns' --output text); do
+        aws ecs stop-task --region "$REGION" --cluster "$PREFIX-cluster" --task "$task" \
+            --reason "aws-demo sleep" >/dev/null
+        aws ecs wait tasks-stopped --region "$REGION" --cluster "$PREFIX-cluster" --tasks "$task"
+    done
+    [ -z "$(aws ecs list-tasks --region "$REGION" --cluster "$PREFIX-cluster" --query 'taskArns' --output text)" ] ||
+        die "a task is still running"
+}
+
 status() {
     creds
     aws ecs describe-services --region "$REGION" --cluster "$PREFIX-cluster" --services "$PREFIX-service" \
@@ -171,6 +183,7 @@ case "${1:-}" in
         log "up. Stop the hourly charges with: $0 sleep" ;;
     sleep)
         apply 0 false "$(live_digest)"
+        stop_tasks
         log "asleep: no Fargate task, no load balancer. The KMS key, secret and image still bill a little." ;;
     destroy)
         creds
