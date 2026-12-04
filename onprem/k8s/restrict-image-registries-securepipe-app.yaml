@@ -1,0 +1,29 @@
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: restrict-image-registries-securepipe-app
+  annotations:
+    policies.kyverno.io/title: Restrict Registries (securepipe-app)
+    policies.kyverno.io/category: Supply Chain Security
+    policies.kyverno.io/severity: high
+    policies.kyverno.io/description: >-
+      Only images from harbor.lab.local/securepipe may run in namespace
+      securepipe-app (containers, initContainers and ephemeralContainers).
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: only-harbor-securepipe-registry
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - securepipe-app
+      validate:
+        message: Only images from harbor.lab.local/securepipe/* are allowed in namespace securepipe-app.
+        foreach:
+          - list: request.object.spec.[ephemeralContainers, initContainers, containers][]
+            pattern:
+              image: harbor.lab.local/securepipe/*

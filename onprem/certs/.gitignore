@@ -1,0 +1,7 @@
+# Generated certificate/key material must never be committed.
+out/
+*.crt
+*.key
+*.pem
+*.p12
+*.pfx

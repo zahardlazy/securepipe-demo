@@ -1,4 +1,4 @@
-﻿.venv/
+.venv/
 venv/
 __pycache__/
 *.pyc
@@ -10,3 +10,19 @@ __pycache__/
 Thumbs.db
 .DS_Store
 gitleaks-baseline.txt
+onprem/.env
+
+# AWS lab: provider cache, local state/plans, and emulator evidence may contain
+# account identifiers or dummy credentials and must never be committed.
+infra/.terraform/
+infra/.local/
+infra/terraform.tfstate
+infra/terraform.tfstate.*
+infra/*.tfplan
+infra/crash.log
+infra/crash.*.log
+infra/terraform.tfvars
+infra/*.auto.tfvars
+
+# Local read-only dashboard credential file (robot accounts, Vault token).
+onprem/dashboard/.env

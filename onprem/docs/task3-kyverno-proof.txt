@@ -1,0 +1,40 @@
+=== Kyverno admission demo 2026-11-25T08:54:44Z ===
+cluster: k3d securepipe, namespace securepipe-app, policies in Enforce mode
+signed image under test: harbor.lab.local/securepipe/app@sha256:4865ef18097d1969c21d8c02d1a220761259ee7a130d088c030c2ca5686408b0 (pipeline 137)
+
+--- Case 1: signed image@digest (latest main pipeline) in namespace securepipe-app ---
+PASS: Case 1: pod task3-signed admitted and Running with the signed image@digest
+
+--- Case 2: unsigned image pushed by hand to harbor.lab.local/securepipe/ ---
+pushed unsigned: harbor.lab.local/securepipe/task3-unsigned:test (source digest sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662)
+kubectl output: Error from server: admission webhook "mutate.kyverno.svc-fail" denied the request: 
+
+resource Pod/securepipe-app/task3-unsigned was blocked due to the following policies 
+
+verify-securepipe-images:
+  verify-signature-and-required-attestations: 'failed to verify image harbor.lab.local/securepipe/task3-unsigned:test: .attestors[0].entries[0].keys: sigstore bundle verification failed: no matching signatures found'
+PASS: Case 2: unsigned image DENIED at admission (verify-securepipe-images)
+
+--- Case 3: Harbor immutable CI tag blocks repoint ---
+testing existing immutable CI tag deadbeef-1795592084-358295 (digest sha256:5b0745afdfec8efe7225bbe20cd87dc9139381e676400707ea979ec5406de3a8)
+repoint push exit: 1
+  The push refers to repository [harbor.lab.local/securepipe/app]
+  97e4ece8f8a4: Preparing
+  97e4ece8f8a4: Layer already exists
+  unknown: Failed to process request due to 'app:deadbeef-1795592084-358295' configured as immutable.
+PASS: Case 3: Harbor immutable rule rejected CI tag repoint; digest remained sha256:5b0745afdfec8efe7225bbe20cd87dc9139381e676400707ea979ec5406de3a8
+
+--- Case 4: image from docker.io ---
+kubectl output: Error from server: admission webhook "validate.kyverno.svc-fail" denied the request: 
+
+resource Pod/securepipe-app/task3-dockerio was blocked due to the following policies 
+
+restrict-image-registries-securepipe-app:
+  only-harbor-securepipe-registry: 'validation failure: validation error: Only images from harbor.lab.local/securepipe/* are allowed in namespace securepipe-app. rule only-harbor-securepipe-registry failed at path /image/'
+PASS: Case 4: docker.io image DENIED at admission (restrict-image-registries-securepipe-app)
+
+--- Cleanup ---
+test pods deleted (remaining in ns: 1)
+harbor delete projects/securepipe/repositories/task3-unsigned -> HTTP 200
+
+=== RESULT: 4 passed, 0 failed ===

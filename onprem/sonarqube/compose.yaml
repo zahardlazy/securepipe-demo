@@ -1,0 +1,71 @@
+name: securepipe-sonarqube
+
+services:
+  sonarqube-db:
+    image: postgres:17.7-alpine3.23@sha256:bb377b7239d2774ac8cc76f481596ce96c5a6b5e9d141f6d0a0ee371a6e7c0f2
+    container_name: sonarqube-db
+    restart: unless-stopped
+    networks:
+      lab:
+        aliases:
+          - sonarqube-db
+    environment:
+      POSTGRES_DB: sonar
+      POSTGRES_USER: sonar
+      POSTGRES_PASSWORD: ${SONAR_DB_PASSWORD:?set SONAR_DB_PASSWORD in onprem/sonarqube/.env}
+    volumes:
+      - sonarqube-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sonar -d sonar"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  sonarqube:
+    image: sonarqube:26.10.0.133078-community@sha256:f95aaa9016dd4e92c7d70691167a6d96dbb5d8acffd61eba1cb4335d364a7840
+    container_name: sonarqube
+    restart: unless-stopped
+    depends_on:
+      sonarqube-db:
+        condition: service_healthy
+    networks:
+      lab:
+        aliases:
+          - sonarqube
+    environment:
+      SONAR_JDBC_URL: jdbc:postgresql://sonarqube-db:5432/sonar
+      SONAR_JDBC_USERNAME: sonar
+      SONAR_JDBC_PASSWORD: ${SONAR_DB_PASSWORD:?set SONAR_DB_PASSWORD in onprem/sonarqube/.env}
+      SONAR_CORE_SERVERBASEURL: https://sonarqube.lab.local
+      SONAR_AUTH_JWTBASE64HS256SECRET: ${SONAR_JWT_SECRET:?set SONAR_JWT_SECRET in onprem/sonarqube/.env}
+      SONAR_WEB_JAVAOPTS: -Xms512m -Xmx1024m -XX:+HeapDumpOnOutOfMemoryError
+      SONAR_CE_JAVAOPTS: -Xms512m -Xmx1024m -XX:+HeapDumpOnOutOfMemoryError
+      SONAR_SEARCH_JAVAOPTS: -Xms512m -Xmx512m -XX:+HeapDumpOnOutOfMemoryError
+    ulimits:
+      nofile:
+        soft: 131072
+        hard: 131072
+      nproc: 8192
+    volumes:
+      - sonarqube-data:/opt/sonarqube/data
+      - sonarqube-extensions:/opt/sonarqube/extensions
+      - sonarqube-logs:/opt/sonarqube/logs
+    healthcheck:
+      # /api/system/health requires admin since 26.10, so the anonymous status
+      # endpoint is the only credential-free readiness signal inside the container.
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9000/api/system/status | grep -q '\"status\":\"UP\"'"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
+      start_period: 120s
+
+volumes:
+  sonarqube-db-data:
+  sonarqube-data:
+  sonarqube-extensions:
+  sonarqube-logs:
+
+networks:
+  lab:
+    external: true

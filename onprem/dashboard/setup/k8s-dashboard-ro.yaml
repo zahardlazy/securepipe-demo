@@ -1,0 +1,51 @@
+# SecurePipe Flow Monitor: read-only, NO secrets/configmaps, no write verbs.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: securepipe-dashboard
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: dashboard-ro
+  namespace: securepipe-dashboard
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: securepipe-dashboard-ro
+rules:
+  - apiGroups: [""]
+    resources: ["nodes", "namespaces", "pods", "events", "services"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "replicasets"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["kyverno.io"]
+    resources: ["clusterpolicies", "policies"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["wgpolicyk8s.io"]
+    resources: ["policyreports", "clusterpolicyreports"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: securepipe-dashboard-ro
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: securepipe-dashboard-ro
+subjects:
+  - kind: ServiceAccount
+    name: dashboard-ro
+    namespace: securepipe-dashboard
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: dashboard-ro-token
+  namespace: securepipe-dashboard
+  annotations:
+    kubernetes.io/service-account.name: dashboard-ro
+type: kubernetes.io/service-account-token

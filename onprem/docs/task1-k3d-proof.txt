@@ -1,0 +1,19 @@
+== docker port k3d-securepipe-serverlb (API publish, expect 127.0.0.1:36443) ==
+6443/tcp -> 127.0.0.1:36443
+== docker port k3d-securepipe-server-0 (expect empty) ==
+== k3d containers port bindings (no 0.0.0.0 expected) ==
+k3d-securepipe-serverlb -> 80/tcp, 127.0.0.1:36443->6443/tcp
+k3d-securepipe-server-0 -> 
+== nodes ==
+NAME                      STATUS   ROLES           AGE     VERSION        INTERNAL-IP   EXTERNAL-IP   OS-IMAGE           KERNEL-VERSION                      CONTAINER-RUNTIME
+k3d-securepipe-server-0   Ready    control-plane   7m12s   v1.35.5+k3s1   172.18.0.7    <none>        K3s v1.35.5+k3s1   6.18.54.1-microsoft-standard-WSL2   containerd://2.2.3-k3s1
+== pull-proof pod ==
+NAME         READY   STATUS    RESTARTS   AGE     IP          NODE                      NOMINATED NODE   READINESS GATES
+pull-proof   1/1     Running   0          6m55s   10.42.0.2   k3d-securepipe-server-0   <none>           <none>
+== pull events ==
+REASON      MESSAGE
+Scheduled   Successfully assigned default/pull-proof to k3d-securepipe-server-0
+Pulling     Pulling image "harbor.lab.local/securepipe/app@sha256:3a6d0b64d17377c442e32b96c6ec0c29c86602c3daeb2665aa7bc4f4fcd303b9"
+Pulled      Successfully pulled image "harbor.lab.local/securepipe/app@sha256:3a6d0b64d17377c442e32b96c6ec0c29c86602c3daeb2665aa7bc4f4fcd303b9" in 3.886s (3.886s including waiting). Image size: 53296910 bytes.
+Created     Container created
+Started     Container started

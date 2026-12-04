@@ -1,0 +1,754 @@
+# Pipeline v4: add stage secrets (gitleaks 8.30.1, repo config + .gitleaksignore)
+# ahead of the Task-1 proof job. Versions pinned; every script step pipefail.
+# Pipelines run only for merge requests and the default branch (main);
+# a push to a topic branch without an MR creates no pipeline.
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+
+stages:
+  - secrets
+  - sast-sca
+  - sonarqube
+  - gate
+  - dojo-report
+  - build
+  - sbom
+  - sign
+  - attest
+  - verify
+  - deploy
+  - vault-proof
+
+# --- secrets: gitleaks with the repo config and fingerprint baseline ---
+gitleaks:
+  stage: secrets
+  image: alpine:3.20
+  variables:
+    # a reused build directory keeps commits of other branches, and "git ."
+    # scans every ref: clone afresh so only this pipeline's history is judged
+    GIT_STRATEGY: clone
+    # whole history: in a shallow clone the boundary commit appears to add every
+    # file, so baseline fingerprints stop matching as the branch grows
+    GIT_DEPTH: 0
+  script:
+    - set -o pipefail
+    # gitleaks 8.30.1 - same pin as the GitHub workflow self-test
+    - |
+      apk add --no-cache curl tar git >/dev/null
+      curl -fsSL -o /tmp/gitleaks.tar.gz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+      tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
+      mv /tmp/gitleaks /usr/local/bin/gitleaks
+      gitleaks version
+    # scan the git history of this ref (CI clones the repo)
+    - # default exit code (1) on leaks: the job FAILS when a secret is committed
+      # (--exit-code 0 would let leaks pass; the report test only proves the scan ran)
+      gitleaks git . -c .gitleaks.toml --no-banner --redact --report-path gitleaks-report.json --report-format json && test -s gitleaks-report.json
+  artifacts:
+    when: always
+    expire_in: 1 day
+    paths:
+      - gitleaks-report.json
+
+# --- sast-sca: semgrep 1.181.0 (same pin as the GitHub workflow) ---
+semgrep:
+  stage: sast-sca
+  image:
+    name: semgrep/semgrep:1.181.0
+    entrypoint: [""]
+  script:
+    - set -o pipefail
+    - export SEMGREP_SRC_DIRECTORY="$CI_PROJECT_DIR"
+    - semgrep --version
+    # reuse the repo ignore file
+    - test -f .semgrepignore
+    - bash onprem/ci/scripts/run_semgrep.sh sarif semgrep-results.sarif
+    - bash onprem/ci/scripts/run_semgrep.sh json semgrep-results.json
+    - test -s semgrep-results.sarif && test -s semgrep-results.json
+    - |
+      python3 -c "import json;d=json.load(open('semgrep-results.json'));print('Semgrep findings:',len(d.get('results',[])))"
+  artifacts:
+    when: always
+    expire_in: 1 day
+    paths:
+      - semgrep-results.sarif
+      - semgrep-results.json
+
+# --- sast-sca: trivy filesystem scan (pinned version) ---
+trivy-fs:
+  stage: sast-sca
+  image: alpine:3.20
+  variables:
+    TRIVY_VERSION: "0.76.1"
+  script:
+    - set -o pipefail
+    # trivy 0.76.1 - installed from the pinned GitHub release tarball
+    - |
+      apk add --no-cache curl git tar >/dev/null
+      curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" -o /tmp/trivy.tar.gz
+      tar -xzf /tmp/trivy.tar.gz -C /tmp trivy
+      mv /tmp/trivy /usr/local/bin/trivy
+      trivy --version
+    # reuse the repo .trivyignore
+    - test -f .trivyignore
+    # filesystem scan of the checked-out repo (exit 0: findings are reported, not fatal here)
+    - trivy fs --cache-dir .trivy-cache --ignorefile .trivyignore --format json --output trivy-results.json --exit-code 0 .
+    - test -s trivy-results.json
+    - |
+      echo "Trivy targets count: $(grep -c '"'"'"Target"'"'"' trivy-results.json || true)"
+  artifacts:
+    when: always
+    expire_in: 1 day
+    paths:
+      - trivy-results.json
+  cache:
+    key: trivy-cache
+    paths:
+      - .trivy-cache
+
+# --- sonarqube: Community Build 26.10 Quality Gate on merge requests and main ---
+# The scanner token is never a CI variable: the job exchanges the GitLab id_token for
+# the Vault role gitlab-ci-sonarqube (policy sonarqube-ci = read kv/data/ci/sonarqube),
+# then run_sonarqube.sh builds the scanner truststore from the mounted lab CA and waits
+# for the gate. A failed gate makes sonar-scanner exit non-zero, failing this job.
+sonarqube:
+  stage: sonarqube
+  image:
+    name: sonarsource/sonar-scanner-cli:12.4.0.4321_8.4.0@sha256:6e6eca4d552695a98fb7dab84f0c1bd0885ebbfe272654d1552e24bd7f452d51
+    entrypoint: [""]
+  id_tokens:
+    VAULT_ID_TOKEN:
+      aud: https://vault.lab.local
+  variables:
+    SONAR_HOST_URL: https://sonarqube.lab.local
+    # SonarQube's new-code period is computed from git blame, and the runner's
+    # default shallow clone leaves every file without blame history.
+    GIT_DEPTH: 0
+  script:
+    - set -o pipefail
+    - test -f /usr/local/share/ca-certificates/lab-rootCA.crt
+    # no jq in the scanner image: extract the two fields with sed, values not printed
+    - |
+      cat > /tmp/login.json <<JSONEOF
+      {"role": "gitlab-ci-sonarqube", "jwt": "$VAULT_ID_TOKEN"}
+      JSONEOF
+    - |
+      RESP=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt -X POST \
+        -H 'Content-Type: application/json' --data-binary @/tmp/login.json \
+        https://vault.lab.local/v1/auth/jwt/login)
+    - VAULT_TOKEN=$(printf %s "$RESP" | sed -n 's/.*"client_token":"\([^"]*\)".*/\1/p')
+    - |
+      if [ -z "$VAULT_TOKEN" ]; then printf 'VAULT-LOGIN-FAILED: '; printf %s "$RESP" | sed -e 's/"jwt":"[^"]*"/"jwt":"<redacted>"/'; exit 1; fi
+    - |
+      SONAR_TOKEN=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt \
+        -H "X-Vault-Token: $VAULT_TOKEN" https://vault.lab.local/v1/kv/data/ci/sonarqube \
+        | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')
+    - export SONAR_TOKEN
+    - test -n "$SONAR_TOKEN" || { echo "SONAR-KV-READ-FAILED"; exit 1; }
+    - echo "scanner token retrieved from Vault (value not printed)"
+    - bash onprem/ci/scripts/run_sonarqube.sh
+    - echo "SONARQUBE-GATE-PASSED"
+
+# --- build: Kaniko pushes harbor.lab.local/securepipe/app (creds from Vault KV) ---
+kaniko-build:
+  rules:
+    # main only: merge-request pipelines run scans + gate only
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      when: never
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+  stage: build
+  image:
+    name: gcr.io/kaniko-project/executor:v1.24.0-debug
+    entrypoint: [""]
+  id_tokens:
+    VAULT_ID_TOKEN:
+      aud: https://vault.lab.local
+  variables:
+    IMAGE_DEST: harbor.lab.local/securepipe/app
+  script:
+    - set -o pipefail
+    # Kaniko registry TLS: lab CA into kaniko's per-registry certs.d and its bundle
+    - |
+      mkdir -p /kaniko/.docker/certs.d/harbor.lab.local "$CI_PROJECT_DIR/.kaniko-tmp"
+      cp /usr/local/share/ca-certificates/lab-rootCA.crt /kaniko/.docker/certs.d/harbor.lab.local/ca.crt
+      cat /usr/local/share/ca-certificates/lab-rootCA.crt >> /kaniko/ssl/certs/ca-certificates.crt
+    # Vault login (id_token -> short-lived token), then read the Harbor robot creds
+    - |
+      cat > "$CI_PROJECT_DIR/.kaniko-tmp/login.json" <<JSONEOF
+      {"role": "gitlab-ci", "jwt": "$VAULT_ID_TOKEN"}
+      JSONEOF
+    - |
+      VAULT_TOKEN=$(wget -q -O - --header='Content-Type: application/json' --post-file="$CI_PROJECT_DIR/.kaniko-tmp/login.json" https://vault.lab.local/v1/auth/jwt/login | sed -n 's/.*"client_token":"\([^"]*\)".*/\1/p')
+      test -n "$VAULT_TOKEN" || { echo 'VAULT-LOGIN-FAILED'; exit 1; }
+    - |
+      KV_JSON=$(wget -q -O - --header="X-Vault-Token: $VAULT_TOKEN" https://vault.lab.local/v1/kv/data/ci/harbor)
+      HARBOR_USER=$(printf '%s' "$KV_JSON" | sed -n 's/.*"robot_user":"\([^"]*\)".*/\1/p')
+      HARBOR_PASS=$(printf '%s' "$KV_JSON" | sed -n 's/.*"robot_secret":"\([^"]*\)".*/\1/p')
+      test -n "$HARBOR_USER" && test -n "$HARBOR_PASS" || { echo 'KV-HARBOR-READ-FAILED'; exit 1; }
+    # docker auth config for kaniko (secret never echoed)
+    - |
+      cat > /kaniko/.docker/config.json <<JSONEOF
+      {"auths": {"harbor.lab.local": {"auth": "$(printf '%s:%s' "$HARBOR_USER" "$HARBOR_PASS" | base64 | tr -d '\n')"}}}
+      JSONEOF
+    # build + push by tag, digest captured for the dotenv artifact
+    - |
+      /kaniko/executor --context "$CI_PROJECT_DIR" --dockerfile "$CI_PROJECT_DIR/Dockerfile" --destination "$IMAGE_DEST:$CI_COMMIT_SHORT_SHA-$CI_JOB_ID" --digest-file "$CI_PROJECT_DIR/.kaniko-tmp/image-digest"
+    - test -s "$CI_PROJECT_DIR/.kaniko-tmp/image-digest"
+    - |
+      echo "IMAGE_DIGEST=$(cat "$CI_PROJECT_DIR/.kaniko-tmp/image-digest")" > "$CI_PROJECT_DIR/build.env"
+    - cat "$CI_PROJECT_DIR/build.env"
+  artifacts:
+    reports:
+      dotenv: build.env
+
+# --- sbom: syft CycloneDX JSON for the image by digest ---
+sbom-syft:
+  rules:
+    # main only: merge-request pipelines run scans + gate only
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      when: never
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+  stage: sbom
+  image: alpine:3.20
+  id_tokens:
+    VAULT_ID_TOKEN:
+      aud: https://vault.lab.local
+  variables:
+    IMAGE_DEST: harbor.lab.local/securepipe/app
+    SYFT_VERSION: "1.55.0"
+  script:
+    - set -o pipefail
+    - apk add --no-cache curl tar jq >/dev/null
+    - |
+      curl -fsSL -o /tmp/syft.tar.gz "https://github.com/anchore/syft/releases/download/v${SYFT_VERSION}/syft_1.55.0_linux_amd64.tar.gz"
+      tar -xzf /tmp/syft.tar.gz -C /tmp syft
+      mv /tmp/syft /usr/local/bin/syft
+      syft version
+    # Vault login + read the Harbor robot creds (same flow as the build job)
+    - |
+      cat > /tmp/login.json <<JSONEOF
+      {"role": "gitlab-ci", "jwt": "$VAULT_ID_TOKEN"}
+      JSONEOF
+    - |
+      VAULT_TOKEN=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt -X POST -H 'Content-Type: application/json' --data-binary @/tmp/login.json https://vault.lab.local/v1/auth/jwt/login | jq -r '.auth.client_token // empty')
+      test -n "$VAULT_TOKEN" || { echo 'VAULT-LOGIN-FAILED'; exit 1; }
+    - |
+      HARBOR_USER=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt -H "X-Vault-Token: $VAULT_TOKEN" https://vault.lab.local/v1/kv/data/ci/harbor | jq -r '.data.data.robot_user // empty')
+      HARBOR_PASS=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt -H "X-Vault-Token: $VAULT_TOKEN" https://vault.lab.local/v1/kv/data/ci/harbor | jq -r '.data.data.robot_secret // empty')
+      test -n "$HARBOR_USER" && test -n "$HARBOR_PASS" || { echo 'KV-HARBOR-READ-FAILED'; exit 1; }
+    # pull the image by digest and scan with syft
+    - |
+      mkdir -p /tmp/syft-auth
+      cat > /tmp/syft-auth/auth.json <<JSONEOF
+      {"auths": {"harbor.lab.local": {"auth": "$(printf '%s:%s' "$HARBOR_USER" "$HARBOR_PASS" | base64 | tr -d '\n')"}}}
+      JSONEOF
+    - |
+      REGISTRY_AUTH_FILE=/tmp/syft-auth/auth.json syft "${IMAGE_DEST}@${IMAGE_DIGEST}" -o cyclonedx-json > sbom.cdx.json
+    - test -s sbom.cdx.json
+    - |
+      echo "SBOM bytes: $(wc -c < sbom.cdx.json)"
+  artifacts:
+    when: always
+    expire_in: 1 day
+    paths:
+      - sbom.cdx.json
+
+# --- image scan: trivy scans the built image layers by digest; any CRITICAL blocks the deploy ---
+trivy-image:
+  rules:
+    # main only: merge-request pipelines run scans + gate only
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      when: never
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+  stage: sbom
+  image: alpine:3.20
+  id_tokens:
+    VAULT_ID_TOKEN:
+      aud: https://vault.lab.local
+  variables:
+    IMAGE_DEST: harbor.lab.local/securepipe/app
+    TRIVY_VERSION: "0.76.1"
+  script:
+    - set -o pipefail
+    # trivy 0.76.1 (same pin as trivy-fs); the lab CA is added to the system bundle so public mirrors still verify
+    - |
+      apk add --no-cache curl tar jq ca-certificates >/dev/null
+      update-ca-certificates >/dev/null 2>&1
+      curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" -o /tmp/trivy.tar.gz
+      tar -xzf /tmp/trivy.tar.gz -C /tmp trivy
+      mv /tmp/trivy /usr/local/bin/trivy
+      trivy --version
+    # Vault login + read the Harbor robot creds (same flow as the build job)
+    - |
+      cat > /tmp/login.json <<JSONEOF
+      {"role": "gitlab-ci", "jwt": "$VAULT_ID_TOKEN"}
+      JSONEOF
+    - |
+      VAULT_TOKEN=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt -X POST -H 'Content-Type: application/json' --data-binary @/tmp/login.json https://vault.lab.local/v1/auth/jwt/login | jq -r '.auth.client_token // empty')
+      test -n "$VAULT_TOKEN" || { echo 'VAULT-LOGIN-FAILED'; exit 1; }
+    - |
+      HARBOR_USER=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt -H "X-Vault-Token: $VAULT_TOKEN" https://vault.lab.local/v1/kv/data/ci/harbor | jq -r '.data.data.robot_user // empty')
+      HARBOR_PASS=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt -H "X-Vault-Token: $VAULT_TOKEN" https://vault.lab.local/v1/kv/data/ci/harbor | jq -r '.data.data.robot_secret // empty')
+      test -n "$HARBOR_USER" && test -n "$HARBOR_PASS" || { echo 'KV-HARBOR-READ-FAILED'; exit 1; }
+    - test -n "$IMAGE_DIGEST"
+    - test -f .trivyignore
+    # scan every image layer of the exact digest (report all severities)
+    - |
+      TRIVY_USERNAME="$HARBOR_USER" TRIVY_PASSWORD="$HARBOR_PASS" trivy image --cache-dir .trivy-cache --scanners vuln --ignorefile .trivyignore --format json --output trivy-image-results.json --exit-code 0 "${IMAGE_DEST}@${IMAGE_DIGEST}"
+    - test -s trivy-image-results.json
+    - |
+      echo "IMAGE-VULNS $(jq -r '[.Results[]?.Vulnerabilities[]?.Severity] | group_by(.) | map(.[0] + "=" + (length|tostring)) | join(" ")' trivy-image-results.json)"
+    # gate: a CRITICAL vulnerability in the built image stops the pipeline before deploy
+    - |
+      CRIT=$(jq '[.Results[]?.Vulnerabilities[]? | select(.Severity == "CRITICAL")] | length' trivy-image-results.json)
+      echo "IMAGE-CRITICAL=$CRIT"
+      if [ "$CRIT" -gt 0 ]; then
+        jq -r '.Results[]?.Vulnerabilities[]? | select(.Severity == "CRITICAL") | "  " + .VulnerabilityID + " " + .PkgName + " " + .InstalledVersion' trivy-image-results.json
+        echo 'IMAGE-GATE-FAIL - CRITICAL vulnerabilities in the built image'
+        exit 1
+      fi
+      echo 'IMAGE-GATE-OK'
+  artifacts:
+    when: always
+    expire_in: 1 day
+    paths:
+      - trivy-image-results.json
+  cache:
+    key: trivy-cache
+    paths:
+      - .trivy-cache
+
+# --- Task 1 proof job (kept green as the JWT regression check) ---
+vault-jwt-proof:
+  rules:
+    # main only: merge-request pipelines run scans + gate only
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      when: never
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+  stage: vault-proof
+  id_tokens:
+    VAULT_ID_TOKEN:
+      aud: https://vault.lab.local
+  script:
+    - set -o pipefail
+    - apk add --no-cache curl jq >/dev/null
+    # 1. exchange the GitLab id_token for a short-lived Vault token (role gitlab-ci)
+    - |
+      cat > /tmp/login.json <<JSONEOF
+      {"role": "gitlab-ci", "jwt": "$VAULT_ID_TOKEN"}
+      JSONEOF
+    - |
+      RESP=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt -X POST -H 'Content-Type: application/json' --data-binary @/tmp/login.json https://vault.lab.local/v1/auth/jwt/login)
+    - |
+      VAULT_TOKEN=$(printf %s "$RESP" | jq -r 'if .auth and .auth.client_token then .auth.client_token else "" end')
+    - |
+      if [ -z "$VAULT_TOKEN" ]; then printf 'VAULT-LOGIN-FAILED: '; printf %s "$RESP" | jq -c '{errors}'; exit 1; fi
+    # 2. sign a test payload with transit/sign/cosign
+    - printf 'hello-securepipe' | base64 | tr -d '\n' > /tmp/payload.b64
+    - |
+      cat > /tmp/sign.json <<JSONEOF
+      {"input": "$(cat /tmp/payload.b64)"}
+      JSONEOF
+    - |
+      SIG=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt -X POST -H "X-Vault-Token: $VAULT_TOKEN" --data-binary @/tmp/sign.json https://vault.lab.local/v1/transit/sign/cosign | jq -r 'if .data and .data.signature then .data.signature else "" end')
+    - test -n "$SIG" && echo "signature received (not printed)"
+    # 3. verify it with transit/verify/cosign
+    - |
+      cat > /tmp/verify.json <<JSONEOF
+      {"input": "$(cat /tmp/payload.b64)", "signature": "$SIG"}
+      JSONEOF
+    - |
+      VERIFY=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt -X POST -H "X-Vault-Token: $VAULT_TOKEN" --data-binary @/tmp/verify.json https://vault.lab.local/v1/transit/verify/cosign | jq -r 'if .data then .data.valid else false end')
+    - test "$VERIFY" = true
+    - echo "TRANSIT-SIGN-VERIFY-OK"
+    # 4. read the Harbor robot credentials from kv/data/ci/harbor (masked)
+    - |
+      KV_USER=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt -H "X-Vault-Token: $VAULT_TOKEN" https://vault.lab.local/v1/kv/data/ci/harbor | jq -r 'if .data and .data.data then .data.data.robot_user else "" end')
+    - test -n "$KV_USER"
+    - echo "KV-HARBOR-READ-OK (values masked)"
+
+# --- sign: cosign 3.1.4 signs the image by digest with the Vault transit key ---
+# No public Rekor/Fulcio in the lab: cosign v3.1.4 rejects the deprecated
+# --tlog-upload=false, so we sign with an empty signing config (no tlog
+# services). Verify ignores tlog (stage c). Trade-off: no public transparency-log
+# entry; SLSA L1 posture.
+cosign-sign:
+  stage: sign
+  rules:
+    # Negative-test switch (batch 5): a MANUAL pipeline run with SKIP_SIGN=1
+    # skips this job; cosign-verify then fails on the missing signature.
+    # Normal runs (variable unset) are unaffected - nothing unsigned passes.
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      when: never
+    - if: '$SKIP_SIGN == "1"'
+      when: never
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+  image: alpine@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc
+  id_tokens:
+    VAULT_ID_TOKEN:
+      aud: https://vault.lab.local
+  needs:
+    - job: kaniko-build
+      artifacts: true
+  variables:
+    IMAGE_DEST: harbor.lab.local/securepipe/app
+    COSIGN_VERSION: "3.1.4"
+  script:
+    - set -o pipefail
+    # cosign 3.1.4 from the pinned GitHub release, sha256 verified
+    - |
+      apk add --no-cache curl jq >/dev/null
+      curl -fsSLo /tmp/cosign-linux-amd64 "https://github.com/sigstore/cosign/releases/download/v${COSIGN_VERSION}/cosign-linux-amd64"
+      curl -fsSLo /tmp/cosign_checksums.txt "https://github.com/sigstore/cosign/releases/download/v${COSIGN_VERSION}/cosign_checksums.txt"
+      grep " cosign-linux-amd64$" /tmp/cosign_checksums.txt | (cd /tmp && sha256sum -c -)
+      chmod +x /tmp/cosign-linux-amd64 && mv /tmp/cosign-linux-amd64 /usr/local/bin/cosign
+      cosign version
+      cosign signing-config create --out /tmp/signing-config.json
+    # Vault login: id_token -> short-lived token (role gitlab-ci, main only)
+    - |
+      cat > /tmp/login.json <<JSONEOF
+      {"role": "gitlab-ci", "jwt": "$VAULT_ID_TOKEN"}
+      JSONEOF
+    - |
+      VAULT_TOKEN=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt -X POST -H 'Content-Type: application/json' --data-binary @/tmp/login.json https://vault.lab.local/v1/auth/jwt/login | jq -r '.auth.client_token // empty')
+      test -n "$VAULT_TOKEN" || { echo 'VAULT-LOGIN-FAILED'; exit 1; }
+    # Harbor robot creds from Vault KV (registry auth so cosign can push the signature)
+    - |
+      HARBOR_USER=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt -H "X-Vault-Token: $VAULT_TOKEN" https://vault.lab.local/v1/kv/data/ci/harbor | jq -r '.data.data.robot_user // empty')
+      HARBOR_PASS=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt -H "X-Vault-Token: $VAULT_TOKEN" https://vault.lab.local/v1/kv/data/ci/harbor | jq -r '.data.data.robot_secret // empty')
+      test -n "$HARBOR_USER" && test -n "$HARBOR_PASS" || { echo 'KV-HARBOR-READ-FAILED'; exit 1; }
+    - |
+      mkdir -p /root/.docker
+      cat > /root/.docker/config.json <<JSONEOF
+      {"auths": {"harbor.lab.local": {"auth": "$(printf '%s:%s' "$HARBOR_USER" "$HARBOR_PASS" | base64 | tr -d '\n')"}}}
+      JSONEOF
+    # sign IMAGE@digest with the Vault transit key (tlog off: no Rekor in the lab)
+    - test -n "$IMAGE_DIGEST"
+    - |
+      VAULT_ADDR=https://vault.lab.local \
+      VAULT_TOKEN="$VAULT_TOKEN" \
+      VAULT_CACERT=/usr/local/share/ca-certificates/lab-rootCA.crt \
+      SSL_CERT_FILE=/usr/local/share/ca-certificates/lab-rootCA.crt \
+      cosign sign --signing-config /tmp/signing-config.json --key hashivault://cosign --yes "${IMAGE_DEST}@${IMAGE_DIGEST}"
+    - echo "COSIGN-SIGN-OK (signature pushed to Harbor, tlog off, no Rekor/Fulcio in lab)"
+
+# --- attest: SBOM (cyclonedx) + provenance (slsaprovenance1, SLSA L1) ---
+# Same empty signing config as the sign job: no Rekor/Fulcio services in the lab.
+cosign-attest:
+  stage: attest
+  rules:
+    # Negative-test switch (batch 5): a MANUAL pipeline run with SKIP_SIGN=1
+    # skips signing AND attesting; cosign-verify then fails on the missing
+    # signature. Normal runs (variable unset) are unaffected.
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      when: never
+    - if: '$SKIP_SIGN == "1"'
+      when: never
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+  image: alpine@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc
+  id_tokens:
+    VAULT_ID_TOKEN:
+      aud: https://vault.lab.local
+  needs:
+    - job: kaniko-build
+      artifacts: true
+    - job: sbom-syft
+      artifacts: true
+  variables:
+    IMAGE_DEST: harbor.lab.local/securepipe/app
+    COSIGN_VERSION: "3.1.4"
+  script:
+    - set -o pipefail
+    - test -s sbom.cdx.json
+    # cosign 3.1.4 from the pinned GitHub release, sha256 verified; empty
+    # signing config (no tlog/Fulcio services in the lab)
+    - |
+      apk add --no-cache curl jq bash >/dev/null
+      curl -fsSLo /tmp/cosign-linux-amd64 "https://github.com/sigstore/cosign/releases/download/v${COSIGN_VERSION}/cosign-linux-amd64"
+      curl -fsSLo /tmp/cosign_checksums.txt "https://github.com/sigstore/cosign/releases/download/v${COSIGN_VERSION}/cosign_checksums.txt"
+      grep " cosign-linux-amd64$" /tmp/cosign_checksums.txt | (cd /tmp && sha256sum -c -)
+      chmod +x /tmp/cosign-linux-amd64 && mv /tmp/cosign-linux-amd64 /usr/local/bin/cosign
+      cosign version
+      cosign signing-config create --out /tmp/signing-config.json
+    # Vault login: id_token -> short-lived token (role gitlab-ci, main only)
+    - |
+      cat > /tmp/login.json <<JSONEOF
+      {"role": "gitlab-ci", "jwt": "$VAULT_ID_TOKEN"}
+      JSONEOF
+    - |
+      VAULT_TOKEN=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt -X POST -H 'Content-Type: application/json' --data-binary @/tmp/login.json https://vault.lab.local/v1/auth/jwt/login | jq -r '.auth.client_token // empty')
+      test -n "$VAULT_TOKEN" || { echo 'VAULT-LOGIN-FAILED'; exit 1; }
+    # Harbor robot creds from Vault KV (registry auth so cosign can push attestations)
+    - |
+      HARBOR_USER=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt -H "X-Vault-Token: $VAULT_TOKEN" https://vault.lab.local/v1/kv/data/ci/harbor | jq -r '.data.data.robot_user // empty')
+      HARBOR_PASS=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt -H "X-Vault-Token: $VAULT_TOKEN" https://vault.lab.local/v1/kv/data/ci/harbor | jq -r '.data.data.robot_secret // empty')
+      test -n "$HARBOR_USER" && test -n "$HARBOR_PASS" || { echo 'KV-HARBOR-READ-FAILED'; exit 1; }
+    - |
+      mkdir -p /root/.docker
+      cat > /root/.docker/config.json <<JSONEOF
+      {"auths": {"harbor.lab.local": {"auth": "$(printf '%s:%s' "$HARBOR_USER" "$HARBOR_PASS" | base64 | tr -d '\n')"}}}
+      JSONEOF
+    # provenance predicate (SLSA v1, honest L1, built from GitLab CI variables)
+    - |
+      bash onprem/ci/scripts/generate_provenance.sh "${IMAGE_DEST}@${IMAGE_DIGEST}" "${CI_JOB_STARTED_AT}"
+      test -s slsa-provenance.json
+    # attest the SBOM (cyclonedx), then the provenance (slsaprovenance1)
+    - |
+      VAULT_ADDR=https://vault.lab.local \
+      VAULT_TOKEN="$VAULT_TOKEN" \
+      VAULT_CACERT=/usr/local/share/ca-certificates/lab-rootCA.crt \
+      SSL_CERT_FILE=/usr/local/share/ca-certificates/lab-rootCA.crt \
+      cosign attest --signing-config /tmp/signing-config.json --predicate sbom.cdx.json --type cyclonedx --key hashivault://cosign --yes "${IMAGE_DEST}@${IMAGE_DIGEST}"
+    - |
+      VAULT_ADDR=https://vault.lab.local \
+      VAULT_TOKEN="$VAULT_TOKEN" \
+      VAULT_CACERT=/usr/local/share/ca-certificates/lab-rootCA.crt \
+      SSL_CERT_FILE=/usr/local/share/ca-certificates/lab-rootCA.crt \
+      cosign attest --signing-config /tmp/signing-config.json --predicate slsa-provenance.json --type slsaprovenance1 --key hashivault://cosign --yes "${IMAGE_DEST}@${IMAGE_DIGEST}"
+    - echo "COSIGN-ATTEST-OK (cyclonedx SBOM + slsaprovenance1, SLSA L1, no tlog)"
+
+# --- verify: signature + both attestations by digest; FAILS if anything is missing ---
+cosign-verify:
+  rules:
+    # main only: merge-request pipelines run scans + gate only
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      when: never
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+  stage: verify
+  image: alpine@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc
+  id_tokens:
+    VAULT_ID_TOKEN:
+      aud: https://vault.lab.local
+  needs:
+    - job: kaniko-build
+      artifacts: true
+    - job: cosign-attest
+      artifacts: false
+      optional: true
+  variables:
+    IMAGE_DEST: harbor.lab.local/securepipe/app
+    COSIGN_VERSION: "3.1.4"
+  script:
+    - set -o pipefail
+    # cosign 3.1.4 from the pinned GitHub release, sha256 verified
+    - |
+      apk add --no-cache curl jq >/dev/null
+      curl -fsSLo /tmp/cosign-linux-amd64 "https://github.com/sigstore/cosign/releases/download/v${COSIGN_VERSION}/cosign-linux-amd64"
+      curl -fsSLo /tmp/cosign_checksums.txt "https://github.com/sigstore/cosign/releases/download/v${COSIGN_VERSION}/cosign_checksums.txt"
+      grep " cosign-linux-amd64$" /tmp/cosign_checksums.txt | (cd /tmp && sha256sum -c -)
+      chmod +x /tmp/cosign-linux-amd64 && mv /tmp/cosign-linux-amd64 /usr/local/bin/cosign
+      cosign version
+    # Vault login: id_token -> short-lived token (role gitlab-ci, main only)
+    - |
+      cat > /tmp/login.json <<JSONEOF
+      {"role": "gitlab-ci", "jwt": "$VAULT_ID_TOKEN"}
+      JSONEOF
+    - |
+      VAULT_TOKEN=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt -X POST -H 'Content-Type: application/json' --data-binary @/tmp/login.json https://vault.lab.local/v1/auth/jwt/login | jq -r '.auth.client_token // empty')
+      test -n "$VAULT_TOKEN" || { echo 'VAULT-LOGIN-FAILED'; exit 1; }
+    # Harbor robot creds (pull access for referrers and blobs)
+    - |
+      HARBOR_USER=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt -H "X-Vault-Token: $VAULT_TOKEN" https://vault.lab.local/v1/kv/data/ci/harbor | jq -r '.data.data.robot_user // empty')
+      HARBOR_PASS=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt -H "X-Vault-Token: $VAULT_TOKEN" https://vault.lab.local/v1/kv/data/ci/harbor | jq -r '.data.data.robot_secret // empty')
+      test -n "$HARBOR_USER" && test -n "$HARBOR_PASS" || { echo 'KV-HARBOR-READ-FAILED'; exit 1; }
+    - |
+      mkdir -p /root/.docker
+      cat > /root/.docker/config.json <<JSONEOF
+      {"auths": {"harbor.lab.local": {"auth": "$(printf '%s:%s' "$HARBOR_USER" "$HARBOR_PASS" | base64 | tr -d '\n')"}}}
+      JSONEOF
+    # 1) image signature - live verification through Vault transit (small payload)
+    - |
+      VAULT_ADDR=https://vault.lab.local \
+      VAULT_TOKEN="$VAULT_TOKEN" \
+      VAULT_CACERT=/usr/local/share/ca-certificates/lab-rootCA.crt \
+      SSL_CERT_FILE=/usr/local/share/ca-certificates/lab-rootCA.crt \
+      cosign verify --key hashivault://cosign --insecure-ignore-tlog "${IMAGE_DEST}@${IMAGE_DIGEST}" > /dev/null
+    # 2) attestations - verified locally with the public key exported from Vault.
+    #    Why: verify-attestation --key hashivault:// POSTs the whole DSSE payload to
+    #    transit/verify through the edge proxy; the vault route keeps nginx's
+    #    default 1MB request-body cap, which silently skips the ~1.4MB SBOM DSSE.
+    #    Local verification with the exported key still FAILS hard when a
+    #    signature or attestation is missing or invalid.
+    - |
+      VAULT_ADDR=https://vault.lab.local \
+      VAULT_TOKEN="$VAULT_TOKEN" \
+      VAULT_CACERT=/usr/local/share/ca-certificates/lab-rootCA.crt \
+      cosign public-key --key hashivault://cosign > /tmp/cosign.pub
+      test -s /tmp/cosign.pub
+    - |
+      SSL_CERT_FILE=/usr/local/share/ca-certificates/lab-rootCA.crt \
+      cosign verify-attestation --key /tmp/cosign.pub --insecure-ignore-tlog --type cyclonedx "${IMAGE_DEST}@${IMAGE_DIGEST}" > /tmp/va-sbom.json
+      test -s /tmp/va-sbom.json
+    - |
+      SSL_CERT_FILE=/usr/local/share/ca-certificates/lab-rootCA.crt \
+      cosign verify-attestation --key /tmp/cosign.pub --insecure-ignore-tlog --type slsaprovenance1 "${IMAGE_DEST}@${IMAGE_DIGEST}" > /tmp/va-prov.json
+      test -s /tmp/va-prov.json
+    - echo "COSIGN-VERIFY-OK (signature via Vault transit, SBOM + provenance attestations verified by digest)"
+
+# --- dojo-report: upload Semgrep + Trivy findings to DefectDojo (batch 12) ---
+# The findings dashboard for the reviewer (Luồng 5, C1NE10.docx). The API token
+# comes from Vault KV kv/data/ci/defectdojo (gitlab-ci policy extended, read-only).
+# Scans upload into engagement "gitlab-ci" of product "SecurePipe" with
+# close_old_findings so the dashboard reflects THIS commit. allow_failure: a
+# DefectDojo outage must never block build/sign/deploy.
+defectdojo-upload:
+  rules:
+    # main only: merge-request pipelines run scans + gate only
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      when: never
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+  stage: dojo-report
+  image: alpine:3.20
+  allow_failure: true
+  id_tokens:
+    VAULT_ID_TOKEN:
+      aud: https://vault.lab.local
+  needs:
+    - job: semgrep
+      artifacts: true
+    - job: trivy-fs
+      artifacts: true
+  script:
+    - set -o pipefail
+    - apk add --no-cache curl jq >/dev/null
+    - test -s semgrep-results.json
+    - test -s trivy-results.json
+    # Vault login: id_token -> short-lived token (role gitlab-ci, main only)
+    - |
+      cat > /tmp/login.json <<JSONEOF
+      {"role": "gitlab-ci", "jwt": "$VAULT_ID_TOKEN"}
+      JSONEOF
+    - |
+      VAULT_TOKEN=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt -X POST -H 'Content-Type: application/json' --data-binary @/tmp/login.json https://vault.lab.local/v1/auth/jwt/login | jq -r '.auth.client_token // empty')
+      test -n "$VAULT_TOKEN" || { echo 'VAULT-LOGIN-FAILED'; exit 1; }
+    # DefectDojo API token + engagement id from Vault KV (never printed)
+    - |
+      KV=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt -H "X-Vault-Token: $VAULT_TOKEN" https://vault.lab.local/v1/kv/data/ci/defectdojo)
+      DD_TOKEN=$(printf '%s' "$KV" | jq -r '.data.data.api_token // empty')
+      DD_EID=$(printf '%s' "$KV" | jq -r '.data.data.engagement_id // empty')
+      test -n "$DD_TOKEN" && test -n "$DD_EID" || { echo 'KV-DEFECTDOJO-READ-FAILED'; exit 1; }
+    # upload Semgrep (dedup on the Dojo side; old findings closed)
+    - |
+      RESP=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt \
+        -H "Authorization: Token $DD_TOKEN" \
+        -F "scan_date=$(date -u +%Y-%m-%d)" \
+        -F "minimum_severity=Info" -F "active=true" -F "verified=false" \
+        -F "close_old_findings=true" \
+        -F "engagement=$DD_EID" \
+        -F "scan_type=Semgrep JSON Report" \
+        -F "file=@semgrep-results.json;type=application/json" \
+        https://defectdojo.lab.local/api/v2/import-scan/)
+      echo "$RESP" | jq -e '.test_id' >/dev/null \
+        && echo "SEMGREP-UPLOAD-OK (test id $(printf '%s' "$RESP" | jq -r '.test_id'), findings: $(printf '%s' "$RESP" | jq -r '.statistics.after.total'))" \
+        || { echo 'SEMGREP-UPLOAD-FAILED'; printf '%s' "$RESP" | head -c 300; exit 1; }
+    # upload Trivy
+    - |
+      RESP=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt \
+        -H "Authorization: Token $DD_TOKEN" \
+        -F "scan_date=$(date -u +%Y-%m-%d)" \
+        -F "minimum_severity=Info" -F "active=true" -F "verified=false" \
+        -F "close_old_findings=true" \
+        -F "engagement=$DD_EID" \
+        -F "scan_type=Trivy Scan" \
+        -F "file=@trivy-results.json;type=application/json" \
+        https://defectdojo.lab.local/api/v2/import-scan/)
+      echo "$RESP" | jq -e '.test_id' >/dev/null \
+        && echo "TRIVY-UPLOAD-OK (test id $(printf '%s' "$RESP" | jq -r '.test_id'), findings: $(printf '%s' "$RESP" | jq -r '.statistics.after.total'))" \
+        || { echo 'TRIVY-UPLOAD-FAILED'; printf '%s' "$RESP" | head -c 300; exit 1; }
+    - 'echo "DEFECTDOJO-UPLOAD-OK (dashboard: https://defectdojo.lab.local)"'
+
+# --- gate: security quality gate BEFORE build/sign ---
+# Port of the GitHub workflow "Evaluate Quality Gate" step: same script
+# (onprem/ci/scripts/quality_gate.py), same baseline (docs/accepted-findings.json).
+# Trivy CRITICAL or Semgrep ERROR outside the baseline fails the pipeline, so
+# nothing gets built or signed when the gate fails.
+quality-gate:
+  stage: gate
+  image: python:3.11-slim
+  needs:
+    - job: semgrep
+      artifacts: true
+    - job: trivy-fs
+      artifacts: true
+  script:
+    - set -o pipefail
+    - test -s semgrep-results.json
+    - test -s trivy-results.json
+    - test -s docs/accepted-findings.json
+    - python3 onprem/ci/scripts/quality_gate.py --trivy trivy-results.json --semgrep semgrep-results.json --baseline docs/accepted-findings.json
+
+# --- deploy: apply the pipeline's signed image to k3d (main only) ---
+# Kubeconfig comes from Vault KV kv/ci/kubeconfig (server: https://k3d-securepipe-serverlb:6443,
+# reachable on the docker network 'lab'; DNS SAN already in the k3s API cert).
+# The deploy job applies onprem/k8s/securepipe-app.yaml with __IMAGE__ replaced by
+# the pipeline's own image digest, waits for rollout, then asserts the running
+# pod's imageID digest equals the pipeline digest.
+deploy-securepipe:
+  rules:
+    # main only: merge-request pipelines run scans + gate only
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      when: never
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+  stage: deploy
+  image: alpine@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc
+  id_tokens:
+    VAULT_ID_TOKEN:
+      aud: https://vault.lab.local
+  needs:
+    - job: kaniko-build
+      artifacts: true
+    - job: cosign-verify
+      artifacts: false
+    - job: trivy-image
+      artifacts: false
+  variables:
+    IMAGE_DEST: harbor.lab.local/securepipe/app
+    KUBECTL_VERSION: "1.35.10"
+  script:
+    - set -o pipefail
+    - test -n "$IMAGE_DIGEST" || { echo 'NO-IMAGE-DIGEST'; exit 1; }
+    # kubectl pinned to v1.35.10 (same pin as the cluster), sha256 verified
+    - |
+      apk add --no-cache curl jq >/dev/null
+      curl -fsSLo /usr/local/bin/kubectl "https://dl.k8s.io/release/v${KUBECTL_VERSION}/bin/linux/amd64/kubectl"
+      curl -fsSLo /tmp/kubectl.sha256 "https://dl.k8s.io/release/v${KUBECTL_VERSION}/bin/linux/amd64/kubectl.sha256"
+      printf '%s  /usr/local/bin/kubectl\n' "$(cat /tmp/kubectl.sha256)" | sha256sum -c -
+      chmod +x /usr/local/bin/kubectl
+      kubectl version --client=true -o yaml | grep -m1 "gitVersion: v${KUBECTL_VERSION}"
+    # Vault login: id_token -> short-lived token (role gitlab-ci)
+    - |
+      cat > /tmp/login.json <<JSONEOF
+      {"role": "gitlab-ci", "jwt": "$VAULT_ID_TOKEN"}
+      JSONEOF
+    - |
+      VAULT_TOKEN=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt -X POST -H 'Content-Type: application/json' --data-binary @/tmp/login.json https://vault.lab.local/v1/auth/jwt/login | jq -r '.auth.client_token // empty')
+      test -n "$VAULT_TOKEN" || { echo 'VAULT-LOGIN-FAILED'; exit 1; }
+    # kubeconfig from Vault KV (single path, policy-extended for this job only);
+    # written to a 0600 file, never printed
+    - |
+      curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt \
+        -H "X-Vault-Token: $VAULT_TOKEN" https://vault.lab.local/v1/kv/data/ci/kubeconfig \
+        | jq -r '.data.data.kubeconfig // empty' > /tmp/kubeconfig
+      test -s /tmp/kubeconfig || { echo 'KV-KUBECONFIG-READ-FAILED'; exit 1; }
+      chmod 600 /tmp/kubeconfig
+      grep -q '127.0.0.1' /tmp/kubeconfig && { echo 'KUBECONFIG-NOT-LAB-NETWORK'; exit 1; }
+      grep -q 'k3d-securepipe-serverlb:6443' /tmp/kubeconfig || { echo 'KUBECONFIG-UNEXPECTED-SERVER'; exit 1; }
+    # render the manifest with the pipeline's digest, then deploy
+    - |
+      export KUBECONFIG=/tmp/kubeconfig
+      sed "s|__IMAGE__|${IMAGE_DEST}@${IMAGE_DIGEST}|" onprem/k8s/securepipe-app.yaml > /tmp/securepipe-app.yaml
+      kubectl create namespace securepipe-app --dry-run=client -o yaml | kubectl apply -f -
+      kubectl apply -f /tmp/securepipe-app.yaml
+    - |
+      export KUBECONFIG=/tmp/kubeconfig
+      kubectl -n securepipe-app rollout status deployment/securepipe-app --timeout=180s
+    # assert: the running pod's imageID digest == the pipeline digest
+    - |
+      export KUBECONFIG=/tmp/kubeconfig
+      POD_IMAGE_ID=$(kubectl -n securepipe-app get pods -l app=securepipe-app \
+        -o jsonpath='{.items[*].status.containerStatuses[*].imageID}')
+      echo "pod imageID: $POD_IMAGE_ID"
+      printf '%s' "$POD_IMAGE_ID" | grep -q "sha256:${IMAGE_DIGEST#sha256:}" \
+        || { echo 'IMAGEID-MISMATCH'; exit 1; }
+    - echo "DEPLOY-OK (pod imageID digest matches pipeline digest)"

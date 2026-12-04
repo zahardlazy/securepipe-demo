@@ -1,0 +1,5 @@
+AWS fallback proof 2026-12-04T10:57:01+08:00 region ap-southeast-2
+ALB /health: {"status":"ok"} [HTTP 200]
+ALB /: {"app":"securepipe-demo","version":"1.0"} [HTTP 200]
+RUNNING	UNKNOWN	sha256:4865ef18097d1969c21d8c02d1a220761259ee7a130d088c030c2ca5686408b0
+ECR referrers verified with onprem/k8s/cosign.pub: signature, cyclonedx, slsaprovenance1 (rc=0)

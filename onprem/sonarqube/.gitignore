@@ -1,0 +1,2 @@
+# Local-only SonarQube secrets. Never commit this file.
+.env

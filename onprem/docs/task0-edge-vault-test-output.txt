@@ -1,0 +1,21 @@
+--- 1. gitlab route ---
+gitlab: 302 (real GitLab redirects / to sign-in: 30x expected)
+--- 2. harbor route ---
+harbor ping: 200
+--- 3. vault health ---
+vault: 200
+--- 4. 8MiB POST to vault route (must NOT be 413) ---
+8MiB POST: 400 (expect 4xx from Vault, NOT 413)
+--- 5. 17MiB POST to vault route (expect 413) ---
+17MiB POST: 413 (expect 413)
+--- 6. port 80 redirect ---
+HTTP/1.1 301 Moved Permanently
+Server: nginx/1.30.6
+Date: Sun, 01 Nov 2026 13:53:22 GMT
+Content-Type: text/html
+Content-Length: 169
+Connection: keep-alive
+Location: https://vault.lab.local/
+HTTP/1.1 301 Moved Permanently
+Location: https://vault.lab.local/
+TASK0-EDGE-VAULT-TEST-PASSED

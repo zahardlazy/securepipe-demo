@@ -1,0 +1,77 @@
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: verify-securepipe-images
+  annotations:
+    policies.kyverno.io/title: Verify SecurePipe Images
+    policies.kyverno.io/category: Supply Chain Security
+    policies.kyverno.io/severity: high
+    policies.kyverno.io/subject: Pod
+    policies.kyverno.io/description: >-
+      Images from harbor.lab.local/securepipe must carry a cosign signature from
+      the Vault transit key (onprem/k8s/cosign.pub) plus the cyclonedx SBOM and
+      slsaprovenance1 attestations. The lab has no Rekor/Fulcio so tlog and SCT
+      checks are ignored. mutateDigest and verifyDigest are enforced.
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: verify-signature-and-required-attestations
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+      verifyImages:
+        - imageReferences:
+            - harbor.lab.local/securepipe/*
+          imageRegistryCredentials:
+            secrets:
+              - kyverno-harbor-robot
+          type: SigstoreBundle
+          cosignOCI11: true
+          required: true
+          mutateDigest: true
+          verifyDigest: true
+          attestors:
+            - count: 1
+              entries:
+                - keys:
+                    publicKeys: |-
+                      -----BEGIN PUBLIC KEY-----
+                      MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZ5TlcECMrGLFxTtcUs5tVZA0uo7g
+                      ANdut+R4szOttPXimKDAs4wNf4fTCjoRFV+K/+BG4k5lw3cqy4L8otRMAw==
+                      -----END PUBLIC KEY-----
+                    rekor:
+                      ignoreTlog: true
+                    ctlog:
+                      ignoreSCT: true
+          attestations:
+            - predicateType: https://cyclonedx.org/bom
+              attestors:
+                - count: 1
+                  entries:
+                    - keys:
+                        publicKeys: |-
+                          -----BEGIN PUBLIC KEY-----
+                          MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZ5TlcECMrGLFxTtcUs5tVZA0uo7g
+                          ANdut+R4szOttPXimKDAs4wNf4fTCjoRFV+K/+BG4k5lw3cqy4L8otRMAw==
+                          -----END PUBLIC KEY-----
+                        rekor:
+                          ignoreTlog: true
+                        ctlog:
+                          ignoreSCT: true
+            - predicateType: https://slsa.dev/provenance/v1
+              attestors:
+                - count: 1
+                  entries:
+                    - keys:
+                        publicKeys: |-
+                          -----BEGIN PUBLIC KEY-----
+                          MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZ5TlcECMrGLFxTtcUs5tVZA0uo7g
+                          ANdut+R4szOttPXimKDAs4wNf4fTCjoRFV+K/+BG4k5lw3cqy4L8otRMAw==
+                          -----END PUBLIC KEY-----
+                        rekor:
+                          ignoreTlog: true
+                        ctlog:
+                          ignoreSCT: true
