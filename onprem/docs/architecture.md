@@ -70,7 +70,7 @@ wsl.exe -d Ubuntu-24.04 -u root -- bash /home/starfall/securepipe-demo/onprem/te
 
 - Pipeline 182 trên `main` GitLab lab (2026-12-04): 14/14 job success, gồm SonarQube và deploy.
 - `run_all.sh` không root: rc=0, 33 dòng PASS; các test cần root bị SKIP.
-- `test_pfsense_policy.py` (root, khi chưa gắn service): 638 probe, 0 lệch so với topology.
+- `test_pfsense_policy.py` (root, khi chưa gắn service, chạy lại 2026-12-04): 638 probe, 0 lệch so với topology.
 - `test_vlan_services.sh`: 26 PASS (dev bị chặn tới Vault/Harbor/K3s; pull image qua VLAN 200→100).
 - `test_credential_rotation.py`: secret cũ bị Harbor từ chối sau 2 vòng; public key bị sửa được khôi phục.
 - AWS: `docs/aws-fallback-proof.txt`.
