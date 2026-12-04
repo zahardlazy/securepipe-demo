@@ -74,6 +74,9 @@ def main():
             run("ip", "-n", ns, "link", "set", "eth0", "up")
             run("ip", "-n", ns, "addr", "add", f"{host.ip}/24", "dev", "eth0")
             run("ip", "-n", ns, "route", "add", "default", "via", host.zone.gateway)
+            # pfSense may still cache a previous holder of this address (the
+            # attached service): talk to it first so it learns this MAC
+            run("ip", "netns", "exec", ns, "ping", "-c1", "-W3", host.zone.gateway)
             listeners.append(subprocess.Popen(
                 ["ip", "netns", "exec", ns, sys.executable, "-c", LISTEN, *map(str, PORTS)]))
         time.sleep(3)

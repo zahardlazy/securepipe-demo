@@ -68,7 +68,9 @@ wsl.exe -d Ubuntu-24.04 -u starfall -- bash /home/starfall/securepipe-demo/onpre
 wsl.exe -d Ubuntu-24.04 -u root -- bash /home/starfall/securepipe-demo/onprem/tests/test_vlan_services.sh
 ```
 
-- `test_pfsense_policy.py` (root, khi chưa gắn service): 638 probe, 0 lệch so với topology.
+- Pipeline 182 trên `main` GitLab lab (2026-12-04): 14/14 job success, gồm SonarQube và deploy.
+- `run_all.sh` không root: rc=0, 33 dòng PASS; các test cần root bị SKIP.
+- `test_pfsense_policy.py` (root, khi chưa gắn service, chạy lại 2026-12-04): 638 probe, 0 lệch so với topology.
 - `test_vlan_services.sh`: 26 PASS (dev bị chặn tới Vault/Harbor/K3s; pull image qua VLAN 200→100).
 - `test_credential_rotation.py`: secret cũ bị Harbor từ chối sau 2 vòng; public key bị sửa được khôi phục.
 - AWS: `docs/aws-fallback-proof.txt`.
@@ -83,7 +85,7 @@ tất cả tự lên lại. Cài lại sau khi sửa script (root): `onprem/syst
 
 - Một máy duy nhất: không HA; VLAN là ảo (bridge 802.1Q), không có switch vật lý.
 - Lưu lượng cùng VLAN không đi qua pfSense.
-- Pod (gồm Kyverno) vẫn đi Docker network; job CI gọi Vault/SonarQube qua `edge`, không qua VLAN.
+- Pod (gồm Kyverno) vẫn đi Docker network; job CI gọi Vault/SonarQube/DefectDojo qua `edge` trên Docker network, không qua VLAN.
 - Docker network cũ vẫn còn, nên phân vùng không phải biên cô lập tuyệt đối.
 - Harbor không chặn được pull image chưa ký (bật content trust thì chặn luôn image đã ký); chặn ở Kyverno.
 - Cổng 4443 không có dịch vụ nghe.

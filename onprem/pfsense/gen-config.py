@@ -271,6 +271,14 @@ def merge(base: ET.Element, admin_hash: str | None = None) -> ET.Element:
     return base
 
 
+def read_config(path: str) -> ET.Element:
+    """Parse an exported pfSense config; refuse DTDs, so no entity can expand."""
+    text = Path(path).read_text(encoding="utf-8")
+    if "<!DOCTYPE" in text or "<!ENTITY" in text:
+        raise SystemExit(f"{path}: a pfSense config never declares a DTD; refusing")
+    return ET.fromstring(text)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", default=str(REPO / "onprem/pfsense/config.xml"))
@@ -280,7 +288,7 @@ def main() -> int:
     if args.base:
         admin_hash = (Path(args.admin_hash_file).read_text().strip()
                       if args.admin_hash_file else None)
-        tree = ET.ElementTree(merge(ET.parse(args.base).getroot(), admin_hash))
+        tree = ET.ElementTree(merge(read_config(args.base), admin_hash))
     else:
         tree = build()
     body = ET.tostring(tree.getroot(), encoding="unicode")

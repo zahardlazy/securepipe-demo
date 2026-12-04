@@ -92,9 +92,15 @@ class PfSenseConfigTests(unittest.TestCase):
             proc = subprocess.run([sys.executable, str(GEN), "--out", str(out)],
                                   text=True, capture_output=True, check=False)
             self.assertEqual(proc.returncode, 0, proc.stderr)
-            tree = ET.parse(out)
-            self.assertEqual(tree.getroot().tag, "pfsense")
+            self.assertEqual(ET.fromstring(out.read_text()).tag, "pfsense")
             self.assertIn("allow rules", proc.stdout)
+
+    def test_base_config_with_a_dtd_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp) / "base.xml"
+            base.write_text('<!DOCTYPE p [<!ENTITY a "b">]><pfsense>&a;</pfsense>')
+            with self.assertRaises(SystemExit):
+                self.gen.read_config(str(base))
 
     def test_zones_are_vlan_children_of_the_trunk_nic(self):
         vlans = {v.findtext("vlanif"): v for v in self.root.find("vlans")}
