@@ -131,7 +131,9 @@ jobs:
       # SARIF len GitHub Security tab — hoan thanh milestone W2 con thieu
       # "Both tools' SARIF visible in GitHub Security tab" (16/10).
       - name: Upload Semgrep SARIF to Security tab
-        if: always()
+        # a private repo without GitHub Code Security has no Security tab; the
+        # results still reach the quality gate and the run artifacts
+        if: always() && !github.event.repository.private
         uses: github/codeql-action/upload-sarif@v3
         with:
           sarif_file: semgrep-results.sarif
@@ -183,7 +185,9 @@ jobs:
           trivyignores: .trivyignore
           exit-code: '0'
       - name: Upload Trivy SARIF to Security tab
-        if: always()
+        # a private repo without GitHub Code Security has no Security tab; the
+        # results still reach the quality gate and the run artifacts
+        if: always() && !github.event.repository.private
         uses: github/codeql-action/upload-sarif@v3
         with:
           sarif_file: trivy-results.sarif
@@ -246,7 +250,9 @@ jobs:
             python3 -c "import json;d=json.load(open('checkov-results.json'));r=d['results'];print('Checkov:',len(r.get('failed_checks',[])),'failed /',len(r.get('passed_checks',[])),'passed')"
           fi
       - name: Upload Checkov SARIF to Security tab
-        if: always()
+        # a private repo without GitHub Code Security has no Security tab; the
+        # results still reach the quality gate and the run artifacts
+        if: always() && !github.event.repository.private
         uses: github/codeql-action/upload-sarif@v3
         with:
           sarif_file: checkov-results.sarif
