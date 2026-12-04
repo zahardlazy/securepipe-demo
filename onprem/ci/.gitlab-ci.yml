@@ -10,6 +10,7 @@ workflow:
 stages:
   - secrets
   - sast-sca
+  - sonarqube
   - gate
   - dojo-report
   - build
@@ -24,6 +25,10 @@ stages:
 gitleaks:
   stage: secrets
   image: alpine:3.20
+  variables:
+    # a reused build directory keeps commits of other branches, and "git ."
+    # scans every ref: clone afresh so only this pipeline's history is judged
+    GIT_STRATEGY: clone
   script:
     - set -o pipefail
     # gitleaks 8.30.1 - same pin as the GitHub workflow self-test
@@ -55,8 +60,8 @@ semgrep:
     - semgrep --version
     # reuse the repo ignore file
     - test -f .semgrepignore
-    - semgrep scan --config auto --sarif --output semgrep-results.sarif || true
-    - semgrep scan --config auto --json --output semgrep-results.json || true
+    - bash onprem/ci/scripts/run_semgrep.sh sarif semgrep-results.sarif
+    - bash onprem/ci/scripts/run_semgrep.sh json semgrep-results.json
     - test -s semgrep-results.sarif && test -s semgrep-results.json
     - |
       python3 -c "import json;d=json.load(open('semgrep-results.json'));print('Semgrep findings:',len(d.get('results',[])))"
@@ -98,6 +103,49 @@ trivy-fs:
     key: trivy-cache
     paths:
       - .trivy-cache
+
+# --- sonarqube: Community Build 26.10 Quality Gate on merge requests and main ---
+# The scanner token is never a CI variable: the job exchanges the GitLab id_token for
+# the Vault role gitlab-ci-sonarqube (policy sonarqube-ci = read kv/data/ci/sonarqube),
+# then run_sonarqube.sh builds the scanner truststore from the mounted lab CA and waits
+# for the gate. A failed gate makes sonar-scanner exit non-zero, failing this job.
+sonarqube:
+  stage: sonarqube
+  image:
+    name: sonarsource/sonar-scanner-cli:12.4.0.4321_8.4.0@sha256:6e6eca4d552695a98fb7dab84f0c1bd0885ebbfe272654d1552e24bd7f452d51
+    entrypoint: [""]
+  id_tokens:
+    VAULT_ID_TOKEN:
+      aud: https://vault.lab.local
+  variables:
+    SONAR_HOST_URL: https://sonarqube.lab.local
+    # SonarQube's new-code period is computed from git blame, and the runner's
+    # default shallow clone leaves every file without blame history.
+    GIT_DEPTH: 0
+  script:
+    - set -o pipefail
+    - test -f /usr/local/share/ca-certificates/lab-rootCA.crt
+    # no jq in the scanner image: extract the two fields with sed, values not printed
+    - |
+      cat > /tmp/login.json <<JSONEOF
+      {"role": "gitlab-ci-sonarqube", "jwt": "$VAULT_ID_TOKEN"}
+      JSONEOF
+    - |
+      RESP=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt -X POST \
+        -H 'Content-Type: application/json' --data-binary @/tmp/login.json \
+        https://vault.lab.local/v1/auth/jwt/login)
+    - VAULT_TOKEN=$(printf %s "$RESP" | sed -n 's/.*"client_token":"\([^"]*\)".*/\1/p')
+    - |
+      if [ -z "$VAULT_TOKEN" ]; then printf 'VAULT-LOGIN-FAILED: '; printf %s "$RESP" | sed -e 's/"jwt":"[^"]*"/"jwt":"<redacted>"/'; exit 1; fi
+    - |
+      SONAR_TOKEN=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt \
+        -H "X-Vault-Token: $VAULT_TOKEN" https://vault.lab.local/v1/kv/data/ci/sonarqube \
+        | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')
+    - export SONAR_TOKEN
+    - test -n "$SONAR_TOKEN" || { echo "SONAR-KV-READ-FAILED"; exit 1; }
+    - echo "scanner token retrieved from Vault (value not printed)"
+    - bash onprem/ci/scripts/run_sonarqube.sh
+    - echo "SONARQUBE-GATE-PASSED"
 
 # --- build: Kaniko pushes harbor.lab.local/securepipe/app (creds from Vault KV) ---
 kaniko-build:
@@ -142,7 +190,7 @@ kaniko-build:
       JSONEOF
     # build + push by tag, digest captured for the dotenv artifact
     - |
-      /kaniko/executor --context "$CI_PROJECT_DIR" --dockerfile "$CI_PROJECT_DIR/Dockerfile" --destination "$IMAGE_DEST:$CI_COMMIT_SHORT_SHA" --digest-file "$CI_PROJECT_DIR/.kaniko-tmp/image-digest"
+      /kaniko/executor --context "$CI_PROJECT_DIR" --dockerfile "$CI_PROJECT_DIR/Dockerfile" --destination "$IMAGE_DEST:$CI_COMMIT_SHORT_SHA-$CI_JOB_ID" --digest-file "$CI_PROJECT_DIR/.kaniko-tmp/image-digest"
     - test -s "$CI_PROJECT_DIR/.kaniko-tmp/image-digest"
     - |
       echo "IMAGE_DIGEST=$(cat "$CI_PROJECT_DIR/.kaniko-tmp/image-digest")" > "$CI_PROJECT_DIR/build.env"

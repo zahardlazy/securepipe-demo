@@ -17,17 +17,28 @@ mkdir -p "$LOGDIR"
 kubectl get node k3d-securepipe-server-0 >/dev/null 2>&1 \
     || { echo "ERROR: k3d cluster not reachable (run onprem/up.sh)" >&2; exit 1; }
 
-# stop only OUR previous port-forwards (never anything else)
-for PF in headlamp policy-reporter-ui securepipe-app; do
-    PIDS=$(pgrep -f "kubectl port-forward --address 127.0.0.1 .*${PF}" || true)
+# Stop only our own previous supervisors and forwards, then rebind cleanly.
+# Two different keys are needed: the supervisor is tracked by its pid file (named
+# after the start() label below), while the live kubectl child is tracked by the
+# local port it holds. Matching the child on service name alone is not enough -
+# a forward started by hand against svc/policy-reporter still owns 18082, so the
+# new svc/policy-reporter-ui child fails to bind and the port serves the API's 404.
+for NAME in headlamp policy-reporter app; do
+    if [ -f "$LOGDIR/$NAME.pid" ]; then
+        kill "$(cat "$LOGDIR/$NAME.pid")" 2>/dev/null || true
+    fi
+done
+for LP in 14466 18082 18080; do
+    PIDS=$(pgrep -f "port-forward --address 127\.0\.0\.1 svc/[A-Za-z0-9-]+ ${LP}:" || true)
     [ -n "$PIDS" ] && kill $PIDS 2>/dev/null || true
 done
 sleep 1
 
+SUPERVISOR="$(cd "$(dirname "$0")" && pwd)/port-forward-supervisor.sh"
 start() { # <name> <namespace> <svc> <localport> <svcport>
     local name="$1" ns="$2" svc="$3" lp="$4" sp="$5"
     kubectl -n "$ns" get svc "$svc" >/dev/null 2>&1 || { echo "ERROR: svc/$svc not in ns $ns" >&2; return 1; }
-    nohup kubectl -n "$ns" port-forward --address 127.0.0.1 "svc/$svc" "${lp}:${sp}" \
+    nohup bash "$SUPERVISOR" "$name" "$ns" "$svc" "$lp" "$sp" "$LOGDIR/$name.log" \
         >"$LOGDIR/$name.log" 2>&1 </dev/null &
     disown
     echo $! > "$LOGDIR/$name.pid"

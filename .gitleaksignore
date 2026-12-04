@@ -16,3 +16,11 @@ app/app.py:generic-api-key:11
 740906f56485a15ce149b9d1a136703d968ccc2d:onprem/demo/leak-fixture.txt:aws-access-token:2
 d5d2544f1fe8a60629b72a181f207347660d471b:AGENTS.md:aws-access-token:71
 d5d2544f1fe8a60629b72a181f207347660d471b:onprem/docs/RUNLOG.md:aws-access-token:57
+
+# [B16 #1] infra/tests/verify_moto.py la test harness cua Moto (AWS emulator).
+#   Credential duy nhat trong file la chuoi "test" (dong 24); secret_arn va
+#   kms_key_arn la CLI arg tro toi ARN gia trong emulator, khong phai key that.
+#   generic-api-key khop tu khoa "secret_arn" + phan tu ben canh nen moi beat.
+#   Da kiem tra: khong co AKIA/40-char base64 nao trong file. Entry nay se het
+#   hieu luc khi nhiem vu purge LocalStack/Moto xoa toan bo infra/tests/.
+77bd216547a777df03666cc00c536b24426d71c1:infra/tests/verify_moto.py:generic-api-key:127

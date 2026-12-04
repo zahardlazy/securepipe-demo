@@ -1,0 +1,13 @@
+[Unit]
+Description=SecurePipe VLAN fabric and pfSense guest
+After=network.target docker.service
+
+[Service]
+Type=forking
+ExecStartPre=/usr/bin/bash /usr/local/lib/securepipe/setup-root.sh up
+ExecStart=/usr/bin/bash /usr/local/lib/securepipe/vm.sh up
+ExecStop=/usr/bin/bash /usr/local/lib/securepipe/vm.sh down
+TimeoutStartSec=300
+
+[Install]
+WantedBy=multi-user.target

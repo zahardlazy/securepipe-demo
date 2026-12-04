@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: demo-da-ky
+  namespace: securepipe-app
+spec:
+  containers:
+    - name: app
+      image: harbor.lab.local/securepipe/app@sha256:00904384ccf1b294ef1b98b004ebcaf90a52c54a9828e0ced0b9cd993c98dafd

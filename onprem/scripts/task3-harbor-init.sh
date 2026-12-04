@@ -27,4 +27,6 @@ else
     echo "ERROR creating robot: HTTP $code" >&2; cat "$RESP" >&2; rm -f "$RESP"; exit 1
 fi
 rm -f "$RESP"
+# Enforce immutable tags; CI uses short-sha + job-id so retries never overwrite.
+bash "$(cd "$(dirname "$0")" && pwd)/harbor-policy.sh"
 echo TASK3-INIT-DONE

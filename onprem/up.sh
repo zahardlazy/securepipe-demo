@@ -8,6 +8,17 @@ cd "$(dirname "$0")"
 
 docker network inspect lab >/dev/null 2>&1 || docker network create lab
 
+# edge is the single 443 entry point and nginx exits if any ssl_certificate is
+# missing, so the leaf certs must exist before anything is started.
+NEED_CERTS=0
+for h in gitlab.lab.local vault.lab.local harbor.lab.local defectdojo.lab.local sonarqube.lab.local; do
+    [ -f "$HOME/lab-certs/$h.crt" ] || NEED_CERTS=1
+done
+if [ "$NEED_CERTS" = 1 ]; then
+    echo "regenerating lab certs"
+    bash certs/make-certs.sh >/dev/null
+fi
+
 docker compose --env-file .env -f compose/compose.yaml up -d
 
 # edge is quick; gitlab first boot can take several minutes; vault passes health even when sealed
@@ -34,9 +45,28 @@ else
     ./vault-unseal.sh
 fi
 
+# SonarQube Community Build runs as a separate Compose project. Bootstrap is
+# idempotent and stores only the scanner token in Vault; local secrets stay in
+# onprem/sonarqube/.env (gitignored).
+if [ -f sonarqube/compose.yaml ]; then
+    bash scripts/sonarqube-init.sh || echo "WARN: sonarqube-init failed - sonar.lab.local will stay down, rest of lab unaffected"
+fi
+
 # harbor (installed at ~/harbor by onprem/scripts/task3-harbor-setup.sh)
 HARBOR_COMPOSE="$HOME/harbor/docker-compose.yml"
 if [ -f "$HARBOR_COMPOSE" ]; then
+    # Every Harbor service logs to tcp://localhost:1514 (harbor-log). If harbor-log
+    # is not listening yet, the dependents fail at container-create time with
+    # "failed to initialize logging driver" and restart=always does not recover
+    # them, so bring the log container up first and take a second pass.
+    docker compose -f "$HARBOR_COMPOSE" up -d log
+    i=0
+    until [ "$(docker inspect --format '{{.State.Health.Status}}' harbor-log 2>/dev/null || echo starting)" = healthy ]; do
+        i=$((i+1)); [ $i -gt 30 ] && { echo "TIMEOUT waiting for harbor-log" >&2; exit 1; }
+        sleep 2
+    done
+    docker compose -f "$HARBOR_COMPOSE" up -d
+    sleep 10
     docker compose -f "$HARBOR_COMPOSE" up -d
     PROXY="$(docker ps --format '{{.Names}}' | grep -E '(^|-)(nginx|proxy)' | head -1)"
     if [ -n "$PROXY" ]; then
@@ -55,13 +85,23 @@ fi
 KUBECTL="$HOME/.local/bin/kubectl"
 if docker ps -a --format '{{.Names}}' | grep -q '^k3d-securepipe-server-0$'; then
     docker start k3d-securepipe-server-0 k3d-securepipe-serverlb >/dev/null
-    printf 'waiting for k3d node Ready: '
-    "$KUBECTL" wait --for=condition=Ready node/k3d-securepipe-server-0 --timeout=180s >/dev/null
+    bash scripts/task1-k3d-agents.sh
+    # A hard WSL VM stop leaves pod objects stuck in Unknown/Pending and the
+    # kubelet will not recreate them until the stale objects are deleted.
+    "$KUBECTL" delete pod -A --field-selector=status.phase!=Running --wait=false >/dev/null 2>&1 || true
+    sleep 10
+    printf 'waiting for nodes: '
+    "$KUBECTL" wait --for=condition=Ready node --all --timeout=180s >/dev/null
     echo ready
     printf 'waiting for kyverno pods: '
     "$KUBECTL" wait --for=condition=Ready pod -l app.kubernetes.io/instance=kyverno -n kyverno --timeout=180s >/dev/null
     echo ready
-    echo "k3d cluster securepipe is up (kyverno pods Ready)"
+    # The reports controller can scan before Harbor is reachable after a cold boot.
+    # Restart it only after the registry is healthy so PolicyReports are regenerated
+    # against the real signed referrers instead of retaining stale failures.
+    "$KUBECTL" -n kyverno rollout restart deployment/kyverno-reports-controller >/dev/null
+    "$KUBECTL" -n kyverno rollout status deployment/kyverno-reports-controller --timeout=180s >/dev/null
+    echo "k3d cluster securepipe is up (kyverno pods Ready, reports refreshed)"
 else
     echo "k3d cluster securepipe not found - skipping (create it with onprem/scripts/task1-k3d.sh)"
 fi

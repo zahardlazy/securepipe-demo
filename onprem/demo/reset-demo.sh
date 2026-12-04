@@ -72,10 +72,12 @@ PID=$(api_g "$GITLAB/api/v4/projects/$PROJ/pipelines?ref=main&status=success&per
     | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d[0]["id"] if d else "")' 2>/dev/null || true)
 [ -n "$PID" ] || { echo "ERROR: no green main pipeline found" >&2; exit 1; }
 SHA=$(api_g "$GITLAB/api/v4/projects/$PROJ/pipelines/$PID" | python3 -c 'import json,sys; print(json.load(sys.stdin)["sha"][0:8])')
-WANT=$(hapi "$HARBOR/api/v2.0/projects/securepipe/repositories/app/artifacts/$SHA" \
+KJ=$(api_g "$GITLAB/api/v4/projects/$PROJ/pipelines/$PID/jobs?per_page=100" | python3 -c 'import json,sys; print(next(j["id"] for j in json.load(sys.stdin) if j["name"]=="kaniko-build"))')
+TAG="${SHA}-${KJ}"
+WANT=$(hapi "$HARBOR/api/v2.0/projects/securepipe/repositories/app/artifacts/$TAG" \
     | python3 -c 'import json,sys; print(json.load(sys.stdin)["digest"])' 2>/dev/null || true)
 if [ -z "$WANT" ]; then
-    echo "WARN: no Harbor artifact for tag $SHA (pipeline $PID); deploying latest pushed digest instead"
+    echo "WARN: no Harbor artifact for tag $TAG (pipeline $PID); deploying latest pushed digest instead"
     WANT=$(hapi "$HARBOR/api/v2.0/projects/securepipe/repositories/app/artifacts?page_size=1&sort=-push_time" \
         | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["digest"])')
 fi

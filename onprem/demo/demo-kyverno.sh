@@ -84,24 +84,31 @@ else
   result fail "Case 2: unsigned image was NOT denied"
 fi
 
-# --- CASE 3: tag repointed to an unsigned digest -> DENIED ---
+# --- CASE 3: immutable CI tag prevents repoint to an unsigned digest ---
 log ""
-log "--- Case 3: tag repointed to an unsigned digest ---"
-# point the tag at the SIGNED digest first, then repoint it to the unsigned digest
-docker exec "$DIND" docker pull "$SIGNED" >/dev/null
-docker exec "$DIND" docker tag "$SIGNED" "$REPOINT_TAG"
-docker exec "$DIND" docker push "$REPOINT_TAG" >/dev/null
-log "tag task3-repoint pushed pointing at signed digest $DIGEST"
+log "--- Case 3: Harbor immutable CI tag blocks repoint ---"
+read -r HARBOR_PASS < "$SECRETS/harbor-admin-password"
+proof=$(curl -sS --cacert "$CA" -u "admin:$HARBOR_PASS" \
+  'https://harbor.lab.local/api/v2.0/projects/securepipe/repositories/app/artifacts?page_size=100&with_tag=true' |
+  python3 -c 'import json,re,sys; arts=json.load(sys.stdin); rows=[(t["name"],a["digest"]) for a in arts for t in (a.get("tags") or []) if re.match(r"^.{8}-.+",t["name"])]; print(rows[-1][0],rows[-1][1]) if rows else sys.exit(1)')
+PROOF_TAG=${proof%% *}
+before=${proof#* }
+REPOINT_TAG="harbor.lab.local/securepipe/app:$PROOF_TAG"
+log "testing existing immutable CI tag $PROOF_TAG (digest $before)"
 docker exec "$DIND" docker tag busybox:1.36.1 "$REPOINT_TAG"
-docker exec "$DIND" docker push "$REPOINT_TAG" >/dev/null
-log "tag task3-repoint repointed to unsigned digest $HUB_DIGEST and pushed"
-out=$("$KUBECTL" -n "$NS" run task3-repoint --image="$REPOINT_TAG" 2>&1) || true
-log "kubectl output: $out"
-if ! "$KUBECTL" -n "$NS" get pod task3-repoint >/dev/null 2>&1 \
-   && echo "$out" | grep -qiE "denied|blocked due to the following policies"; then
-  result pass "Case 3: repointed tag DENIED at admission (mutateDigest resolved the tag to the unsigned digest)"
+set +e
+repoint_out=$(docker exec "$DIND" docker push "$REPOINT_TAG" 2>&1)
+repoint_rc=$?
+set -e
+log "repoint push exit: $repoint_rc"
+printf '%s\n' "$repoint_out" | tail -5 | while read -r line; do log "  $line"; done
+after=$(curl -sS --cacert "$CA" -u "admin:$HARBOR_PASS" \
+  "https://harbor.lab.local/api/v2.0/projects/securepipe/repositories/app/artifacts/$PROOF_TAG" |
+  python3 -c 'import json,sys; print(json.load(sys.stdin)["digest"])')
+if [ "$repoint_rc" -ne 0 ] && [ "$before" = "$after" ]; then
+  result pass "Case 3: Harbor immutable rule rejected CI tag repoint; digest remained $after"
 else
-  result fail "Case 3: repointed tag was NOT denied"
+  result fail "Case 3: immutable CI tag did not block repoint (exit=$repoint_rc, before=$before, after=$after)"
 fi
 
 # --- CASE 4: image from docker.io -> DENIED ---
@@ -123,7 +130,7 @@ log "--- Cleanup ---"
 "$KUBECTL" -n "$NS" delete pod task3-signed task3-unsigned task3-repoint task3-dockerio --ignore-not-found >/dev/null 2>&1 || true
 log "test pods deleted (remaining in ns: $("$KUBECTL" -n "$NS" get pods --no-headers 2>/dev/null | wc -l))"
 read -r HARBOR_PASS < "$SECRETS/harbor-admin-password" || true
-for API_DEL in "projects/securepipe/repositories/task3-unsigned" "projects/securepipe/repositories/app/artifacts/task3-repoint"; do
+for API_DEL in "projects/securepipe/repositories/task3-unsigned"; do
   code=$(curl -sS --cacert "$CA" -o /dev/null -w '%{http_code}' -X DELETE \
     -u "admin:$HARBOR_PASS" "https://harbor.lab.local/api/v2.0/$API_DEL")
   log "harbor delete $API_DEL -> HTTP $code"

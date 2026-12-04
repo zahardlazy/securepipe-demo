@@ -2,8 +2,8 @@
 
 Trạng thái: **đã cài đặt và chạy xanh** trên MỘT máy Windows 11 + WSL2 (Ubuntu 24.04,
 ~24 GB RAM). Mọi thứ đều chạy trong Docker / k3d trên Docker network `lab`; chỉ có
-container `edge` public port 443/80 ra host. Đây là tài liệu khớp 1:1 với những gì
-demo được (không phải kiến trúc lý thuyết).
+container `edge` public port 443/80 ra host. Tài liệu này mô tả đúng những gì
+đang chạy và demo được; các khác biệt/giới hạn so với proposal được liệt kê ở mục 4.
 
 ## 1. Sơ đồ logic (như đã cài)
 
@@ -21,7 +21,7 @@ flowchart LR
         VAULT["HashiCorp Vault 2.2.1<br/>transit key cosign (ecdsa-p256)<br/>JWT auth role gitlab-ci (TTL 15m)<br/>KV: harbor / kubeconfig / defectdojo"]
         HARBOR["Harbor 2.14<br/>project securepipe + robot CI"]
         DD["DefectDojo 3.5.0<br/>product SecurePipe / engagement gitlab-ci"]
-        K3D["k3d cluster 'securepipe' (K3s v1.35)"]
+        K3D["k3d cluster 'securepipe' (K3s v1.35)<br/>1 control-plane + 3 agents"]
         KY["Kyverno 1.19.2 (Enforce)<br/>verifyImages (SigstoreBundle, cosignOCI11)<br/>restrict-image-registries<br/>reports-controller + lab CA"]
         HL["Headlamp 0.46.0 (RBAC readonly+edit)<br/>Policy Reporter 3.11.2"]
         APP["securepipe-app<br/>(image ký bởi pipeline, deploy theo digest)"]
@@ -36,7 +36,7 @@ flowchart LR
     RUNNER -->|"6-7. build (Kaniko) + SBOM (Syft)<br/>cosign sign/attest qua Vault transit"| VAULT
     RUNNER -->|"8. push image@digest + chữ ký + attestations"| HARBOR
     RUNNER -->|"9. kubectl deploy manifest (kubeconfig từ Vault)"| K3D
-    APP -.->|"10-11. fetch signature/attestation + public key"| HARBOR
+    APP -.->|"10-11. fetch signature/attestation; verify với public key pin trong policy"| HARBOR
     KY -->|"12. ALLOW / DENY"| APP
     K3D --> APP
     KY --> HL
@@ -78,7 +78,7 @@ Kyverno verifyImages Enforce + restrict-registry (runtime) → Policy Reporter/D
 | 5 | Runner → scan reports / dashboard | **DefectDojo 3.5.0**: job `defectdojo-upload` (Semgrep JSON + Trivy JSON, close_old_findings, dedup) — SonarQube BỎ (Semgrep đã cover SAST, theo AGENTS.md) | dashboard https://defectdojo.lab.local |
 | 6-7 | Cosign ký qua Vault | cosign 3.1.4 `--key hashivault://cosign` (transit ecdsa-p256), attest SBOM CycloneDX + provenance SLSA L1 | pipeline graph xanh |
 | 8 | Push artifact vào Harbor | image@digest + signature + 2 attestations (OCI referrers) | Harbor UI, Scene 5 |
-| 9-12 | Deploy → K8s verify → ALLOW/DENY | k3d + Kyverno 1.19.2 Enforce: `verifyImages` (SigstoreBundle/cosignOCI11, pubkey từ Vault) + `restrict-image-registries`; deploy job assert imageID == digest | demo-kyverno 4/4 PASS; Headlamp Scene 7-8 |
+| 9-12 | Deploy → K8s verify → ALLOW/DENY | k3d + Kyverno 1.19.2 Enforce: `verifyImages` (SigstoreBundle/cosignOCI11, public key export từ Vault và pin trong policy) + `restrict-image-registries`; deploy job assert imageID == digest | demo-kyverno 4/4 PASS; Headlamp Scene 7-8 |
 
 ## 4. Đã cài / chưa cài (nói thẳng)
 
@@ -86,7 +86,7 @@ Kyverno verifyImages Enforce + restrict-registry (runtime) → Policy Reporter/D
 Vault 2.2.1 (transit cosign, JWT auth, KV); Harbor 2.14 (robot CI); pipeline GitLab
 (pins: gitleaks 8.30.1, semgrep 1.181.0, trivy 0.76.1, kaniko 1.24.0, syft 1.55.0,
 cosign 3.1.4, kubectl 1.35.10); quality gate (docs/accepted-findings.json);
-k3d (K3s v1.35) + Kyverno 1.19.2 Enforce; deploy stage; Headlamp + Policy Reporter;
+k3d (K3s v1.35, 1 control-plane + 3 agents) + Kyverno 1.19.2 Enforce; deploy stage; Headlamp + Policy Reporter;
 **DefectDojo 3.5.0**; GUI demo 8 cảnh; RBAC chia quyền đọc/sửa.
 
 **Chưa cài / cố ý bỏ (giới hạn — nói khi demo):**
@@ -95,10 +95,12 @@ k3d (K3s v1.35) + Kyverno 1.19.2 Enforce; deploy stage; Headlamp + Policy Report
   Sigstore công khai; ký bằng Vault transit, `--insecure-ignore-tlog` khi verify.
   Hệ quả: SLSA **Level 1** (không có transparency log).
 - **DefectDojo** không nối SSO; token CI nằm trong Vault KV (không phải dynamic credential).
+- **Harbor policy**: chưa bật được tag immutability/content trust/Trivy adapter; hiện enforcement là CI Trivy + Kyverno. Robot CI vẫn `duration=-1`.
+- **Signed commit**: đã có branch proof `security/signed-commit-proof` và GitLab xác minh PGP `verified`; GitLab CE không expose push-rule API để buộc mọi commit phải ký.
 - **VLAN 10/100/200, pfSense, DMZ**: chỉ có trên sơ đồ — 1 host duy nhất.
 - **AWS/GitHub pipeline** (`.github/workflows`, `infra/`): pipeline dự phòng giữ
   nguyên, KHÔNG đụng theo AGENTS.md; demo chính là on-prem.
-- Single-node k3d, không HA; port-forward cục bộ (127.0.0.1) cho GUI thay vì ingress.
+- k3d single-control-plane (1 server + 3 agents, không HA control-plane); port-forward cục bộ (127.0.0.1) cho GUI thay vì ingress.
 
 ## 5. Bảng so sánh ưu / nhược trước và sau SecurePipe
 
@@ -106,11 +108,11 @@ k3d (K3s v1.35) + Kyverno 1.19.2 Enforce; deploy stage; Headlamp + Policy Report
 |---|---|---|
 | Secret lộ vào git | phát hiện khi đã lịch sử | chặn NGAY tại commit (Gitleaks hook) |
 | Lỗ hổng code/deps | biết khi nào audit | chặn trước build: quality-gate fail CRITICAL/ERROR ngoài baseline ⇒ không build, không ký |
-| Artifact | ai cũng push được, tag đổi được | chỉ pipeline ký được; verify theo DIGEST (tag repoint ⇒ DENY) |
+| Artifact | ai cũng push được, tag đổi được | runtime chỉ nhận image có chữ ký/attestation hợp lệ; tag repoint ⇒ DENY |
 | Khóa ký | key file lòng vòng | khóa không bao giờ rời Vault; CI chỉ xin token 15 phút |
 | Runtime | chạy mọi image | chỉ image từ `harbor.lab.local/securepipe/*` CÓ chữ ký + attestations hợp lệ (Enforce, DENY có message) |
 | Quan sát | log rời rạc | Policy Reporter (K8s) + DefectDojo (SAST/SCA) — một chỗ cho reviewer |
-| Nhược điểm | — | 1 máy (không HA); không tlog (SLSA L1); Kyverno 1.19 ClusterPolicy API deprecated (migrate CE later); GUI local port-forward |
+| Nhược điểm | — | 1 máy (không HA control-plane); không tlog (SLSA L1); Kyverno 1.19 ClusterPolicy API deprecated (migrate CE later); GUI local port-forward |
 
 ## 6. Cách tái lập (reproducible)
 

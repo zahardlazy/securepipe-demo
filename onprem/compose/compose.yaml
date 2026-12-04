@@ -12,6 +12,7 @@ services:
           - vault.lab.local
           - harbor.lab.local
           - defectdojo.lab.local
+          - sonarqube.lab.local
     ports:
       - "80:80"
       - "443:443"
@@ -290,7 +291,7 @@ services:
     depends_on:
       - dojo-uwsgi
     healthcheck:
-      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:8080/ || exit 1"]
+      test: ["CMD-SHELL", "wget -q -O /dev/null --header='Host: defectdojo.lab.local' http://127.0.0.1:8080/login || exit 1"]
       interval: 30s
       timeout: 10s
       retries: 5

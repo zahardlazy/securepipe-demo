@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SecurePipe LIVE</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <div class="brand"><span class="live-dot"></span><span class="brand-name">SecurePipe</span><span class="brand-sub">live supply-chain security</span></div>
+  <button id="resetBtn" class="btn-reset" title="Fresh workspace from gitlab/main">Reset</button>
+</header>
+
+<main>
+  <div class="rail" id="rail">
+    <div class="stage" data-stage="CODE"><div class="stage-dot"></div><div class="stage-name">Code</div></div>
+    <div class="arrow">&#8594;</div>
+    <div class="stage" data-stage="SECURITY"><div class="stage-dot"></div><div class="stage-name">Security</div></div>
+    <div class="arrow">&#8594;</div>
+    <div class="stage" data-stage="SOFTWARE"><div class="stage-dot"></div><div class="stage-name">Verified software</div></div>
+    <div class="arrow">&#8594;</div>
+    <div class="stage" data-stage="PRODUCTION"><div class="stage-dot"></div><div class="stage-name">Production</div></div>
+  </div>
+
+  <div id="banner" class="banner ready">
+    <div class="banner-status" id="bannerStatus">READY</div>
+    <div class="banner-headline" id="bannerHeadline">System ready</div>
+    <div class="banner-detail" id="bannerDetail">Pick an action to start</div>
+    <div class="steps" id="steps"></div>
+  </div>
+
+  <div class="actions" id="actions">
+    <button class="action" data-action="inject-secret"><span class="a-title">Inject secret</span><span class="a-sub">fake AWS key &#8594; Gitleaks</span></button>
+    <button class="action" data-action="remove-secret"><span class="a-title">Remove secret</span><span class="a-sub">rescan &#8594; pass</span></button>
+    <button class="action" data-action="add-vuln-dep"><span class="a-title">Add vulnerable dependency</span><span class="a-sub">old Django &#8594; Trivy + gate</span></button>
+    <button class="action" data-action="fix-vuln"><span class="a-title">Fix vulnerability</span><span class="a-sub">rescan &#8594; approved</span></button>
+    <button class="action" data-action="verify-package"><span class="a-title">Verify package</span><span class="a-sub">signature + SBOM + provenance</span></button>
+    <button class="action" data-action="check-production"><span class="a-title">Check production</span><span class="a-sub">Kubernetes app status</span></button>
+    <button class="action" data-action="try-unsigned"><span class="a-title">Try unsigned package</span><span class="a-sub">Kyverno admission</span></button>
+  </div>
+
+  <footer>
+    <button id="proofBtn" class="btn-proof" hidden>View proof</button>
+    <pre id="proof" hidden></pre>
+  </footer>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>
