@@ -1,0 +1,10 @@
+[Unit]
+Description=Every 7.5 minutes, so that no CI Harbor secret outlives 15 minutes
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=450
+AccuracySec=5
+
+[Install]
+WantedBy=timers.target

@@ -26,7 +26,7 @@ k3d-securepipe-server-0 k3s       200 192.168.20.100
 k3d-securepipe-agent-1-0 k3s-w1   200 192.168.20.101
 k3d-securepipe-agent-2-0 k3s-w2   200 192.168.20.102
 k3d-securepipe-agent-3-0 k3s-w3   200 192.168.20.103"
-FRONTS="gitlab:gitlab security:sonarqube harbor:nginx"   # conf:container
+FRONTS="gitlab:gitlab security:sonarqube harbor:nginx ci:gitlab-runner"   # conf:container
 
 die() { printf '[vlan] ERROR: %s\n' "$*" >&2; exit 1; }
 log() { printf '[vlan] %s\n' "$*"; }
@@ -59,6 +59,18 @@ node_hosts() { # <node> add|remove
     local add=""
     [ "$2" = add ] && add='echo "192.168.10.40 harbor.lab.local # sp-vlan" >> /tmp/h;'
     docker exec "$1" sh -c "grep -v '# sp-vlan' /etc/hosts > /tmp/h; $add cat /tmp/h > /etc/hosts"
+}
+
+# CI job containers resolve these two names to the runner's lab address, where the
+# "ci" forwarder (front/ci.conf) relays them over the VLANs from 192.168.10.15.
+# The names stay, so TLS verification is unchanged. The runner reloads the file.
+runner_extra_hosts() { # add|remove
+    local cfg=/etc/gitlab-runner/config.toml line="" ip
+    if [ "$1" = add ]; then
+        ip=$(docker inspect -f '{{(index .NetworkSettings.Networks "lab").IPAddress}}' gitlab-runner)
+        line="s|^\\( *\\)network_mode = .*|&\\n\\1extra_hosts = [\"harbor.lab.local:$ip\", \"k3d-securepipe-serverlb:$ip\"] # sp-vlan|"
+    fi
+    docker exec gitlab-runner sed -i -e '/# sp-vlan$/d' ${line:+-e "$line"} "$cfg"
 }
 
 cmd_up() {
@@ -107,10 +119,13 @@ cmd_up() {
     log "$DEV_NS -> VLAN 10 192.168.1.50"
     for n in $NODES; do node_hosts "$n" add; done
     log "k3s nodes resolve harbor.lab.local to 192.168.10.40"
+    runner_extra_hosts add
+    log "CI jobs reach Harbor and the K3s API over the VLANs"
 }
 
 cmd_down() {
     for n in $NODES; do node_hosts "$n" remove || true; done
+    runner_extra_hosts remove || true
     for f in $FRONTS; do docker rm -f "sp-front-${f%%:*}" >/dev/null 2>&1 || true; done
     while read -r _ port _ _; do ip link del "sp-t-$port" 2>/dev/null || true; done <<<"$ATTACH"
     ip link del sp-t-dev 2>/dev/null || true

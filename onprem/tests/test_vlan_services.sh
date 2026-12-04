@@ -39,6 +39,23 @@ http gitlab-runner '200' harbor.lab.local 192.168.10.40 443 https /api/v2.0/heal
 tcp gitlab-runner open 192.168.20.100 6443
 tcp gitlab-runner blocked 192.168.20.100 10250
 tcp gitlab open 192.168.20.100 6443
+echo "--- CI job container (Docker lab network -> forwarder -> VLANs) ---"
+runner_ip=$(docker inspect -f '{{(index .NetworkSettings.Networks "lab").IPAddress}}' gitlab-runner)
+if docker exec gitlab-runner grep -q "k3d-securepipe-serverlb:$runner_ip\"] # sp-vlan" /etc/gitlab-runner/config.toml; then
+    echo "PASS: job containers resolve Harbor and the K3s API to the forwarder"
+else echo "FAIL: runner config has no current sp-vlan extra_hosts"; fail=1; fi
+k3s_before=$(cat /sys/class/net/sp-t-k3s/statistics/tx_bytes)
+for u in harbor.lab.local/api/v2.0/health k3d-securepipe-serverlb:6443/version; do
+    code=$(docker run --rm --network lab --add-host "harbor.lab.local:$runner_ip" \
+        --add-host "k3d-securepipe-serverlb:$runner_ip" --entrypoint curl nginx:stable-alpine \
+        -sk -o /dev/null -w '%{http_code}' -m 8 "https://$u")
+    if [[ $code =~ ^(200|401)$ ]]; then echo "PASS: job container -> $u HTTP $code"
+    else echo "FAIL: job container -> $u HTTP $code"; fail=1; fi
+done
+k3s_after=$(cat /sys/class/net/sp-t-k3s/statistics/tx_bytes)
+if [ $((k3s_after - k3s_before)) -gt 500 ] && docker logs --since 60s sp-front-ci 2>/dev/null | grep -q -- '-> 192.168.20.100:6443'; then
+    echo "PASS: that K3s call crossed into VLAN 200 ($((k3s_after - k3s_before)) bytes)"
+else echo "FAIL: K3s call did not use the VLAN path"; fail=1; fi
 echo "--- production (VLAN 200) ---"
 for n in k3d-securepipe-server-0 k3d-securepipe-agent-1-0 k3d-securepipe-agent-2-0 k3d-securepipe-agent-3-0; do
     http "$n" '200' harbor.lab.local 192.168.10.40 443 https /api/v2.0/health

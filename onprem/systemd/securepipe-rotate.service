@@ -1,0 +1,11 @@
+[Unit]
+Description=SecurePipe: rotate the CI Harbor secret and reconcile the Kyverno key with Vault
+After=securepipe-lab.service
+Wants=securepipe-lab.service
+
+[Service]
+Type=oneshot
+User=starfall
+Environment=HOME=/home/starfall
+ExecStart=/usr/bin/python3 /home/starfall/securepipe-demo/onprem/scripts/rotate-credentials.py
+TimeoutStartSec=120

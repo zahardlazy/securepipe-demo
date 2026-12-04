@@ -3,8 +3,13 @@ set -euo pipefail
 fail=0
 check() {
     local name="$1" url="$2"
-    local code
-    code=$(curl -sS -o /dev/null -w '%{http_code}' -m 10 "$url" </dev/null || true)
+    local code try
+    # three tries: the first request after an app rollout makes the port-forward restart
+    for try in 1 2 3; do
+        code=$(curl -sS -o /dev/null -w '%{http_code}' -m 10 "$url" </dev/null || true)
+        [ "$code" = "200" ] && break
+        sleep 3
+    done
     if [ "$code" = "200" ]; then
         echo "PASS: $name HTTP 200"
     else
