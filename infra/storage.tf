@@ -11,13 +11,17 @@ data "aws_iam_policy_document" "kms" {
     }
   }
 
+  # CloudWatch Logs is the only service that calls KMS as itself. Secrets Manager
+  # and ECR act with the caller's permissions (and grants), so the account
+  # statement above plus the IAM policies cover them; they have no regional
+  # service principal and real KMS rejects a policy that names one.
   statement {
-    sid    = "CloudWatchLogsUseOnlyThroughTheLabRegion"
+    sid    = "CloudWatchLogsForLabLogGroups"
     effect = "Allow"
     actions = [
-      "kms:Decrypt",
-      "kms:DescribeKey",
-      "kms:Encrypt",
+      "kms:Decrypt*",
+      "kms:Describe*",
+      "kms:Encrypt*",
       "kms:GenerateDataKey*",
       "kms:ReEncrypt*",
     ]
@@ -29,75 +33,9 @@ data "aws_iam_policy_document" "kms" {
     }
 
     condition {
-      test     = "StringEquals"
-      variable = "kms:ViaService"
-      values   = ["logs.${var.aws_region}.amazonaws.com"]
-    }
-
-    condition {
-      test     = "StringEquals"
-      variable = "kms:CallerAccount"
-      values   = [var.aws_account_id]
-    }
-  }
-
-  statement {
-    sid    = "SecretsManagerUseOnlyThroughTheLabRegion"
-    effect = "Allow"
-    actions = [
-      "kms:Decrypt",
-      "kms:DescribeKey",
-      "kms:Encrypt",
-      "kms:GenerateDataKey*",
-      "kms:ReEncrypt*",
-    ]
-    resources = ["*"]
-
-    principals {
-      type        = "Service"
-      identifiers = ["secretsmanager.${var.aws_region}.amazonaws.com"]
-    }
-
-    condition {
-      test     = "StringEquals"
-      variable = "kms:ViaService"
-      values   = ["secretsmanager.${var.aws_region}.amazonaws.com"]
-    }
-
-    condition {
-      test     = "StringEquals"
-      variable = "kms:CallerAccount"
-      values   = [var.aws_account_id]
-    }
-  }
-
-  statement {
-    sid    = "ECRUseOnlyThroughTheLabRegion"
-    effect = "Allow"
-    actions = [
-      "kms:Decrypt",
-      "kms:DescribeKey",
-      "kms:Encrypt",
-      "kms:GenerateDataKey*",
-      "kms:ReEncrypt*",
-    ]
-    resources = ["*"]
-
-    principals {
-      type        = "Service"
-      identifiers = ["ecr.${var.aws_region}.amazonaws.com"]
-    }
-
-    condition {
-      test     = "StringEquals"
-      variable = "kms:ViaService"
-      values   = ["ecr.${var.aws_region}.amazonaws.com"]
-    }
-
-    condition {
-      test     = "StringEquals"
-      variable = "kms:CallerAccount"
-      values   = [var.aws_account_id]
+      test     = "ArnLike"
+      variable = "kms:EncryptionContext:aws:logs:arn"
+      values   = ["arn:aws:logs:${var.aws_region}:${var.aws_account_id}:log-group:*${var.name_prefix}*"]
     }
   }
 }
