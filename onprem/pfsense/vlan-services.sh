@@ -64,6 +64,25 @@ node_hosts() { # <node> add|remove
 cmd_up() {
     ip link show "$BRIDGE" >/dev/null 2>&1 || die "fabric is down - run setup-root.sh up"
     pgrep -f '^qemu-system-x86_64 -name securepipe-pfsense' >/dev/null || die "pfSense is not running"
+    # right after boot the guest and some containers are still starting
+    ready=0
+    for _ in $(seq 1 60); do
+        ip netns del sp-probe 2>/dev/null || true; ip link del sp-t-probe 2>/dev/null || true
+        ip netns add sp-probe
+        ip link add sp-t-probe type veth peer name spv0 netns sp-probe
+        ip link set sp-t-probe master "$BRIDGE" up
+        bridge vlan add dev sp-t-probe vid 100 pvid untagged
+        ip -n sp-probe addr add 192.168.10.250/24 dev spv0
+        ip -n sp-probe link set spv0 up
+        ip netns exec sp-probe ping -c1 -W3 192.168.10.1 >/dev/null 2>&1 && ready=1
+        ip netns del sp-probe; ip link del sp-t-probe 2>/dev/null || true
+        [ "$ready" = 1 ] && break
+        sleep 5
+    done
+    [ "$ready" = 1 ] || die "pfSense does not answer on VLAN 100"
+    while read -r name _ _ _; do
+        [ "$(docker inspect -f '{{.State.Running}}' "$name" 2>/dev/null)" = true ] || die "container $name is not running yet"
+    done <<<"$ATTACH"
     while read -r name port vlan ip; do
         plug "$(pid_of "$name")" "$port" "$vlan" "$ip"
         log "$name -> VLAN $vlan $ip"
