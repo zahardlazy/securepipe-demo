@@ -105,10 +105,11 @@ resource "aws_cloudwatch_log_group" "ecs" {
 }
 
 resource "aws_secretsmanager_secret" "runtime" {
-  name                    = "${local.name}/runtime/demo-token"
-  description             = "Runtime token injected into the SecurePipe Fargate task; value is provisioned outside Terraform"
-  kms_key_id              = aws_kms_key.lab.arn
-  recovery_window_in_days = 7
+  name        = "${local.name}/runtime/demo-token"
+  description = "Runtime token injected into the SecurePipe Fargate task; value is provisioned outside Terraform"
+  kms_key_id  = aws_kms_key.lab.arn
+  # no value lives in Terraform, and a pending deletion would block the next "up"
+  recovery_window_in_days = 0
 
   tags = merge(local.common_tags, {
     Name = "${local.name}-runtime-token"

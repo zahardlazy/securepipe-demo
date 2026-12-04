@@ -107,7 +107,7 @@ class TerraformPlanTests(unittest.TestCase):
         self.assertEqual(resources_of_type("aws_secretsmanager_secret_version"), [])
         secret = only_resource("aws_secretsmanager_secret")["change"]["after"]
         self.assertEqual(secret["name"], EXPECTED["secret_name"])
-        self.assertEqual(secret["recovery_window_in_days"], 7)
+        self.assertEqual(secret["recovery_window_in_days"], 0)
 
     def test_ecs_is_fargate_and_uses_the_requested_digest(self):
         service = only_resource("aws_ecs_service")["change"]["after"]

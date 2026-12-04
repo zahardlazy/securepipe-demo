@@ -163,6 +163,17 @@ variable "github_ref" {
   }
 }
 
+variable "github_oidc_subject" {
+  description = "Exact OIDC sub claim, for repositories with immutable subjects or jobs bound to an environment. Empty derives repo:<repository>:ref:<ref>."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.github_oidc_subject == "" || can(regex("^repo:[A-Za-z0-9_.@/-]+:(environment|ref):[A-Za-z0-9_./-]+$", var.github_oidc_subject))
+    error_message = "github_oidc_subject must be one exact repo:... subject without wildcards."
+  }
+}
+
 variable "manage_github_oidc_provider" {
   description = "Create the GitHub OIDC provider. Real labs should normally reuse an existing account provider."
   type        = bool

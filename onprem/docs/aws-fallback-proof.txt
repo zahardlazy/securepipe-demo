@@ -3,3 +3,7 @@ ALB /health: {"status":"ok"} [HTTP 200]
 ALB /: {"app":"securepipe-demo","version":"1.0"} [HTTP 200]
 RUNNING	UNKNOWN	sha256:4865ef18097d1969c21d8c02d1a220761259ee7a130d088c030c2ca5686408b0
 ECR referrers verified with onprem/k8s/cosign.pub: signature, cyclonedx, slsaprovenance1 (rc=0)
+GitHub Actions OIDC deploy 2026-12-04: run 47273583499 success (repo main)
+onprem/scripts/aws-demo.sh up: ECR signature+SBOM+provenance verified; ALB /health {"status":"ok"}, / {"app":"securepipe-demo","version":"1.0"}
+RUNNING sha256:d270edd482c217786c48c692bd02dac5f9e371af499da161969b22cb4be6a6b6
+then "sleep": 1 changed, 5 destroyed (load balancer and its parts; desired count 0)

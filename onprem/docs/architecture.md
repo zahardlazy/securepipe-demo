@@ -93,7 +93,7 @@ tất cả tự lên lại. Cài lại sau khi sửa script (root): `onprem/syst
 - Robot Harbor tĩnh `ci` cũ vẫn tồn tại (test immutability và script demo còn dùng).
 - Không có Rekor/Fulcio (ký bằng Vault, verify bỏ tlog).
 - GitLab CE không ép được mọi commit phải ký.
-- AWS fallback chạy bằng tay (Terraform); pipeline GitHub Actions OIDC chưa chạy thử.
+- AWS fallback: hạ tầng dựng bằng Terraform từ máy này; GitHub Actions (OIDC) chỉ redeploy digest đã ghim.
 - `kyverno-reports-controller` nâng limit 768Mi bằng lệnh trực tiếp, chưa nằm trong helm values.
 
 ## 7. Chi phí theo hạng mục demo
@@ -106,4 +106,17 @@ tất cả tự lên lại. Cài lại sau khi sửa script (root): `onprem/syst
 | Phần cứng | 1 PC có sẵn (điện) |
 | AWS fallback, một lần apply → verify → destroy | ước tính < US$0.10, chưa đối chiếu hóa đơn |
 | AWS nếu bỏ chạy cả tháng (ALB + Fargate 0.25 vCPU + IPv4 + KMS + Secrets) | ước tính thô US$45–55/tháng theo giá niêm yết nhớ được, chưa kiểm lại |
+| AWS chế độ ngủ (KMS + secret + ECR) | ước tính ~US$1,5/tháng, chưa đối chiếu hóa đơn |
 | KMS key còn chờ xóa (2026-12-11) | không tính phí trong thời gian chờ xóa |
+
+## 8. AWS: bật khi cần
+
+```bash
+wsl.exe -d Ubuntu-24.04 -u starfall -- /home/starfall/.local/bin/aws login --profile securepipe
+```
+```bash
+wsl.exe -d Ubuntu-24.04 -u starfall -- bash /home/starfall/securepipe-demo/onprem/scripts/aws-demo.sh up
+```
+
+Xong demo thì đổi `up` thành `sleep`; xóa hẳn: `destroy`; xem trạng thái và credit: `status`.
+ALB chỉ mở cho IP public của máy lúc chạy `up`. Tài khoản gói FREE, hết hạn 2027-06-04.
