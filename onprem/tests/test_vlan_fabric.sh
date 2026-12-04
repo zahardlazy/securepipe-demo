@@ -17,5 +17,9 @@ if ! ip link show sp-br-trunk >/dev/null 2>&1; then
     echo "SKIP: sp-br-trunk is not present - run onprem/pfsense/setup-root.sh up"
     exit 0
 fi
+if ip link show sp-t-vault >/dev/null 2>&1; then
+    echo "SKIP: lab services hold the self-test addresses (onprem/pfsense/vlan-services.sh down first)"
+    exit 0
+fi
 bash "$SELFTEST" || { echo "FAIL: VLAN fabric self-test"; exit 1; }
 echo "PASS: VLAN fabric (802.1Q VLANs 10/100/200, L2 isolation, trunk routing)"

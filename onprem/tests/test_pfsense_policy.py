@@ -55,6 +55,9 @@ def main():
     if run("pgrep", "-f", "^qemu-system-x86_64 -name securepipe-pfsense", check=False).returncode:
         print("SKIP: no pfSense guest is running")
         return 0
+    if Path("/sys/class/net/sp-t-vault").exists():
+        print("SKIP: lab services hold these addresses (pfsense/vlan-services.sh down first)")
+        return 0
     listeners, made = [], []
     try:
         for i, host in enumerate(topology.HOSTS):

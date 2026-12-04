@@ -51,6 +51,8 @@ HOSTS: tuple[Host, ...] = (
     Host("harbor", ZONE_BY_ID[100], "192.168.10.40", "Harbor registry"),
     Host("k3s-control", ZONE_BY_ID[200], "192.168.20.100", "K3s control plane / Kyverno"),
     Host("k3s-worker-1", ZONE_BY_ID[200], "192.168.20.101", "K3s worker"),
+    Host("k3s-worker-2", ZONE_BY_ID[200], "192.168.20.102", "K3s worker"),
+    Host("k3s-worker-3", ZONE_BY_ID[200], "192.168.20.103", "K3s worker"),
 )
 
 HOST_BY_NAME = {host.name: host for host in HOSTS}
@@ -62,7 +64,7 @@ FLOWS: tuple[Flow, ...] = (
     Flow(("ci",), "192.168.10.30", "tcp", (8080, 9000), "CI scan reports to security servers"),
     Flow(("ci",), "192.168.10.40", "tcp", (443, 4443), "CI pushes signed artifacts to Harbor"),
     Flow(("gitlab", "ci"), "192.168.20.100", "tcp", (6443,), "SCM/runner deploys through K3s API"),
-    Flow(("k3s-control", "k3s-worker-1"), "192.168.10.40", "tcp", (443,), "K3s pulls signed artifacts from Harbor"),
+    Flow(("k3s-control", "k3s-worker-1", "k3s-worker-2", "k3s-worker-3"), "192.168.10.40", "tcp", (443,), "K3s pulls signed artifacts from Harbor"),
 )
 
 PROBE_PORTS: dict[str, tuple[int, ...]] = {
