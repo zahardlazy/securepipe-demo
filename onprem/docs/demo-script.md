@@ -71,6 +71,10 @@ pfSense, mật khẩu registry là xoay vòng chứ không phải secret động
 - **Commit không ký:** MR chứa commit không ký → job `commit-signature` đỏ, log in
   `UNSIGNED or untrusted: <sha>`.
 - **Ký nhưng còn CVE Critical:** `bash onprem/demo/demo-kyverno.sh`, case 5 và 6 DENY.
+- **Cảnh báo DENY:** sau cảnh DENY chờ khoảng 1 phút, mở GitLab → Issues, nhãn
+  `admission-deny`. Đóng issue cũ trước buổi bảo vệ để thấy issue mới hiện ra.
+- **Server chặn commit không ký:** đẩy thẳng một commit không ký lên `main` → GitLab
+  trả `pre-receive hook declined`, log in `UNSIGNED or untrusted: <sha>`.
 - **Dev ở VLAN 10** (root): `wsl.exe -d Ubuntu-24.04 -u root -- bash /home/starfall/securepipe-demo/onprem/scripts/dev-vlan-flow.sh`.
 
 ## Lệnh dự phòng (nếu một phần live trục trặc)

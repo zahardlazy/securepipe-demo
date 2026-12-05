@@ -362,3 +362,12 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
 - Sau đó: `demo-kyverno.sh` 6/6; pipeline lab 190 15/15; `test_vlan_fabric.sh` rc=0 (17 PASS); `test_vlan_services.sh` 26 PASS.
 - Slide: `onprem/tmp/SecurePipe-C1NE10-Defense-EN-v3.pptx` (sửa từ v2; script `onprem/tmp/slides-handoff/v2-to-v3.py`).
 - Chưa làm: tài liệu Word v1.7 (không được phép chép zip từ Windows).
+
+## 2026-12-06 (đêm) - Tài liệu v1.7 và vá khoảng hở
+- Tài liệu Word v1.7 (tên mới, 9 docx + 9 pdf): `onprem/tmp/v1.7/C1NE.10_Submit_v1.7.zip` (gitignore, nằm trong worktree), script dựng cùng thư mục. v1.6 không đụng. Verify: mở PDF, trang tiêu đề + bảng revision "Pending review".
+- Khởi động thật 02:48: `securepipe-lab` active sau 13 phút; nhánh "k3s agents are restarting - starting them one at a time" đã chạy, 3 agent ổn định, pod Running (agent-2 vẫn restart 7 lần; mới quan sát 1 lần). Verify: `journalctl -u securepipe-lab | grep -E "one at a time|stable"`.
+- Cảnh báo DENY: `onprem/scripts/deny-alert.py` + timer 60 s mở issue GitLab nhãn `admission-deny`. Cài (root): `bash onprem/systemd/install-alert.sh`. Test: `python3 -m unittest onprem/scripts/test_deny_alert.py` 2 PASS; sống: Pod docker.io bị chặn 03:02:48, issue #7 mở 03:03:57. Issue #1-6 là DENY của các lần demo trước, đã đóng.
+- Hook server: `bash onprem/scripts/install-signed-push-hook.sh` (gỡ: thêm `remove`; chạy lại khi thêm khóa ký). Sống: đẩy commit không ký lên main bị `pre-receive hook declined`, main giữ 7ce5424; đẩy commit đã ký được nhận (321ace1).
+- GitHub `security.yml`: `build-sign` thêm `needs: [quality-gate]`. Verify: run 47557596820 success, Build bắt đầu 19:07:08Z sau gate 19:07:06Z.
+- 5 finding cố ý trong `docs/accepted-findings.json`: rà lại, `review_by` 2027-01-15, ghi lý do.
+- Kế hoạch còn lại: `onprem/docs/PLAN-hoan-thien.md`.
