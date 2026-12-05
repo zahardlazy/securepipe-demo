@@ -355,3 +355,10 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
 - Test: pipeline 185 15/15; pfSense policy 638 probe 0 lệch; vlan services 26 PASS; pfSense VM 9 PASS; fabric rc=0; rotation PASS.
 - Tài liệu: architecture.md thêm mục trước/sau; cập nhật demo-script.md, demo-3-loi.md.
 - 2026-12-05 tạm dừng: pipeline 188 (commit đã ký) 15/15; đẩy GitHub onprem/shift + main, Security Scan success; `systemctl disable --now` 5 unit, `down.sh`, 0 container; tắt WSL. Tiến độ và việc còn lại: docs/PROGRESS.md.
+
+## 2026-12-06 - Kiểm lại sau khởi động và slide v3
+- Lỗi: sau khởi động, 3 K3s agent restart vòng lặp (`failed to find interface with specified node ip`), Kyverno Unknown, `demo-kyverno.sh` 1/6, pipeline 189 fail ở cosign-sign (không nối được Vault).
+- Sửa: `task1-k3d-agents.sh` khởi động agent lần lượt nếu không ổn định. Giả lập khởi động nguội (restart docker): lab + vlan active sau 317 s, mọi pod Running. Agent vẫn restart 7-10 lần trước khi ổn định và log không cho thấy nhánh khởi động lần lượt đã chạy, nên CHƯA chứng minh bản sửa có tác dụng.
+- Sau đó: `demo-kyverno.sh` 6/6; pipeline lab 190 15/15; `test_vlan_fabric.sh` rc=0 (17 PASS); `test_vlan_services.sh` 26 PASS.
+- Slide: `onprem/tmp/SecurePipe-C1NE10-Defense-EN-v3.pptx` (sửa từ v2; script `onprem/tmp/slides-handoff/v2-to-v3.py`).
+- Chưa làm: tài liệu Word v1.7 (không được phép chép zip từ Windows).
