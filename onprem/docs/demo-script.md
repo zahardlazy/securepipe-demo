@@ -44,7 +44,7 @@ thấy digest + signature + 2 attestations (cyclonedx, slsaprovenance1).
 *Nói: "Cùng digest này được ký và attest — chữ ký nằm trong OCI referrers."*
 
 **Cảnh 6 — Vault UI.** Sign/Verify → key `cosign` (ecdsa-p256, versions, không có
-raw key). Policies → `gitlab-ci`: transit sign/verify + KV harbor/kubeconfig/defectdojo.
+raw key). Policies → `gitlab-ci`: transit sign/verify + KV harbor/cluster/defectdojo + token K3s động 15 phút.
 *Nói: "Đây là TOÀN BỘ quyền của CI — least privilege."*
 
 **Cảnh 7 — Headlamp.** Login bằng token (file ~/secrets/headlamp-token) → ns
@@ -63,8 +63,15 @@ Chuyển tab **Policy Reporter** (`:18082`): PolicyReports của ns, lý do DENY
 ## Kết (30 giây)
 Tóm tắt 5 lớp rào: commit hook → CI gate → ký số (Vault) → verify theo digest
 (Kyverno Enforce) → dashboard (DefectDojo + Policy Reporter). Giới hạn nói thẳng:
-1 máy, không Rekor/Fulcio (SLSA L1), VLAN/pfSense chỉ trên sơ đồ, SonarQube bỏ
-(Semgrep đã cover).
+1 máy, VLAN ảo, không Rekor/Fulcio (SLSA L1), lưu lượng cùng VLAN không qua
+pfSense, mật khẩu registry là xoay vòng chứ không phải secret động.
+
+## Cảnh thêm nếu còn giờ (2026-12-05)
+
+- **Commit không ký:** MR chứa commit không ký → job `commit-signature` đỏ, log in
+  `UNSIGNED or untrusted: <sha>`.
+- **Ký nhưng còn CVE Critical:** `bash onprem/demo/demo-kyverno.sh`, case 5 và 6 DENY.
+- **Dev ở VLAN 10** (root): `wsl.exe -d Ubuntu-24.04 -u root -- bash /home/starfall/securepipe-demo/onprem/scripts/dev-vlan-flow.sh`.
 
 ## Lệnh dự phòng (nếu một phần live trục trặc)
 
@@ -76,7 +83,7 @@ Tóm tắt 5 lớp rào: commit hook → CI gate → ký số (Vault) → verify
 | Harbor (cảnh 5) | log job cosign-verify trong pipeline |
 | Vault (cảnh 6) | `curl -s --cacert ~/lab-certs/lab-rootCA.pem https://vault.lab.local/v1/sys/health` |
 | Headlamp/app (cảnh 7) | `kubectl -n securepipe-app get pods` + `curl 127.0.0.1:18080` |
-| DENY (cảnh 8) | `bash onprem/demo/demo-kyverno.sh` → **4/4 PASS** + `onprem/docs/task3-kyverno-proof.txt` |
+| DENY (cảnh 8) | `bash onprem/demo/demo-kyverno.sh` → **6/6 PASS** + `onprem/docs/task3-kyverno-proof.txt` |
 
 ## Sau khi WSL/máy khởi động lại (bắt buộc trước demo)
 1. `wsl -d Ubuntu-24.04 -- bash -lc "cd ~/securepipe-demo/onprem && ./up.sh"` — phải
@@ -85,5 +92,7 @@ Tóm tắt 5 lớp rào: commit hook → CI gate → ký số (Vault) → verify
 3. Nếu Policy Reporter còn fail cũ: `kubectl -n kyverno rollout restart
    deployment/kyverno-reports-controller` (quét lại sau ~2 phút, fail về 0).
 4. Kiểm tra 3 URL GUI: 14466 / 18082 / 18080 và padlock trên 2 site https.
-5. Giữ một cửa sổ Ubuntu mở trong suốt buổi demo (WSL tự tắt khi không còn cửa sổ —
+5. Nếu unit đang tắt: `up.sh` chỉ bật lab; VLAN/pfSense cần
+   `wsl.exe -d Ubuntu-24.04 -u root -- systemctl start securepipe-vlan securepipe-gui securepipe-rotate.timer`.
+6. Giữ một cửa sổ Ubuntu mở trong suốt buổi demo (WSL tự tắt khi không còn cửa sổ —
    từng làm sập Harbor giữa chừng).

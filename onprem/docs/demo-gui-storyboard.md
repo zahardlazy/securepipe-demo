@@ -88,7 +88,7 @@ demo machine (Windows 11 + WSL2 Ubuntu-24.04). Every scene below uses what IS bu
   `~/secrets/vault-root-token` (paste, "Sign in with Token").
 - Clicks: **Sign/Verify** secrets engine → key `cosign` → show versions/public key.
   Then **Policies** → `gitlab-ci` → show the paths: transit sign/verify, `kv/data/ci/harbor`,
-  `kv/data/ci/kubeconfig` — và khẳng định đó là TOÀN BỘ quyền của CI.
+  `kv/data/ci/cluster` + `kubernetes/creds/ci-deployer` (token 15 phút) — và khẳng định đó là TOÀN BỘ quyền của CI.
 - Appears: ecdsa-p256 key `cosign`, latest version, no raw key material; the least-
   privilege policy text.
 - Say: "CI không giữ key nào — nó xin token ngắn hạn qua JWT và chỉ được sign/verify."

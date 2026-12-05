@@ -3,13 +3,15 @@
 Mọi thông điệp dưới đây là output THẬT đã chạy (bằng chứng: `onprem/docs/RUNLOG.md` batch 13, pipeline #114–#118, MR !12/!13). Điều hướng GUI chi tiết: `onprem/docs/demo-gui-storyboard.md`.
 
 ## Checklist chuẩn bị (trước giờ demo)
-1. **Giữ 1 cửa sổ Ubuntu mở suốt buổi** (hoặc chạy nền `wsl -d Ubuntu-24.04 -- sleep infinity`). WSL tắt VM ~60s sau khi console cuối đóng → cả lab chết (đã thấy: GitLab 502 "GitLab is not responding").
+1. **Giữ 1 cửa sổ Ubuntu mở suốt buổi**. WSL tắt VM ~60s sau khi console cuối đóng → cả lab chết (đã thấy: GitLab 502 "GitLab is not responding").
 2. `bash onprem/up.sh` nếu lab chưa chạy (tự unseal Vault, chờ k3d + Kyverno Ready).
 3. `bash onprem/demo/demo-prep.sh` → reset demo, bật GUI, dev1 clone về main, in readiness + **image line cho case 3**. App phải trả `"version":"1.0"`.
 4. Windows hosts: `127.0.0.1 gitlab.lab.local vault.lab.local harbor.lab.local defectdojo.lab.local`; CA mkcert đã trust trong Windows.
 5. VS Code Remote-WSL mở folder `\\wsl$\Ubuntu-24.04\home\starfall\dev1\securepipe-demo` (clone dev1, hook sẵn).
 6. GitLab: 2 profile đăng nhập sẵn **dev1** và **reviewer1** (mật khẩu: `~/secrets/gitlab-dev1-password`, `~/secrets/gitlab-reviewer1-password`).
 7. Headlamp: token trong `~/secrets/headlamp-token` (không in ra màn hình).
+
+Clone dev1 đã cấu hình tự ký commit (`onprem/scripts/signing-setup.py`); commit không ký sẽ fail job `commit-signature`.
 
 ## Case 1 — Secret lộ trong code (terminal VS Code của clone dev1)
 **Lỗi:** commit chứa khóa AWS (giả, sinh ngẫu nhiên) bị chặn ngay tại máy dev.
@@ -58,14 +60,14 @@ QUALITY GATE: FAIL — 4 vi pham
   - Trivy CVE-2025-64459 (django:1.11.0)
 ERROR: Job failed: exit code 1
 ```
-(MR pipeline chỉ có 4 job scan+gate; build/sbom/sign/deploy chỉ chạy ở main — gate là job cuối, fail là dừng.)
+(MR pipeline chỉ chạy các job kiểm tra, gồm `commit-signature`; build/sbom/sign/deploy chỉ chạy ở main — gate là job cuối, fail là dừng.)
 **Fix (VS Code):**
 ```bash
 git checkout origin/main -- requirements.txt
 sed -i 's/"version": "1.0"/"version": "xanh-la-47"/' app/app.py
 git add requirements.txt app/app.py && git commit -m "fix: go django loi, doi version sang xanh-la-47" && git push
 ```
-→ MR pipeline xanh lại (4/4 success).
+→ MR pipeline xanh lại (mọi job success).
 **GitLab (reviewer1):** mở MR → **Approve** → **Merge** (tick "Delete source branch"). Chờ main pipeline đủ: kaniko-build → sbom-syft → cosign-sign → cosign-attest → cosign-verify → deploy-securepipe (thêm vault-jwt-proof, defectdojo-upload) đều xanh.
 **Terminal:** `bash onprem/demo/start-gui.sh` (bắt buộc chạy lại sau deploy — port-forward cũ chết theo pod cũ) rồi `curl http://127.0.0.1:18080/` → thật: `{"app":"securepipe-demo","version":"xanh-la-47"}`.
 **Proof digest (tùy chọn, đã kiểm chứng 4 nơi giống nhau):** log kaniko-build ("Pushed harbor...@sha256:..."), Harbor API artifact theo tag short-sha, `cosign verify --key onprem/k8s/cosign.pub --insecure-ignore-tlog harbor.lab.local/securepipe/app@<digest>`, imageID của pod (`docker exec k3d-securepipe-server-0 kubectl -n securepipe-app get pods -o custom-columns=...`). Lệnh đầy đủ: RUNLOG batch 13 PART 2d.
