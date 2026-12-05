@@ -1,6 +1,6 @@
 # SecurePipe on-prem — kiến trúc đã triển khai
 
-Cập nhật 2026-12-05. Chạy trên MỘT máy Windows 11 + WSL2 (Ubuntu 24.04, ~24 GB RAM).
+Cập nhật 2026-12-06. Chạy trên MỘT máy Windows 11 + WSL2 (Ubuntu 24.04, ~24 GB RAM).
 Mục 6 là phần chưa đạt so với đề (C1NE10.docx) — đọc trước khi demo.
 
 ## 0. Trước và sau SecurePipe
@@ -20,7 +20,7 @@ Sau: sơ đồ ở mục 1.
 |---|---|---|
 | Lộ secret | phát hiện sau khi đã lộ | Gitleaks chặn ở pre-commit, quét lại toàn lịch sử trong CI |
 | Lỗ hổng code/thư viện | test tay, hoặc lộ ra khi chạy thật | Semgrep, Trivy, SonarQube trong CI; quality gate chặn build |
-| Nguồn gốc commit | không kiểm | job `commit-signature` làm fail pipeline nếu có commit không ký |
+| Nguồn gốc commit | không kiểm | server từ chối commit không ký đẩy lên `main`; job `commit-signature` fail pipeline ở nhánh khác |
 | Toàn vẹn artifact | image có thể bị sửa/tráo | ký Cosign theo digest, SBOM + provenance + tóm tắt quét |
 | Kiểm soát lúc chạy | chạy mọi image | Kyverno từ chối image lạ, chưa ký, thiếu bằng chứng, còn CVE Critical |
 | Phát hiện và xử lý | chậm, thủ công | thấy ngay trong pipeline; tổng hợp ở SonarQube, DefectDojo, Policy Reporter (chưa đo MTTD/MTTR) |
@@ -72,6 +72,11 @@ SSH bằng khóa có trong biến `ALLOWED_SIGNERS`. Merge do GitLab tạo (khô
 được nhận khi cây file đúng bằng kết quả merge tự động của hai cha. Kiểm sống
 2026-12-05: MR chứa commit không ký bị fail (pipeline 186), commit đã ký qua (187).
 
+Phía server, Gitaly `pre-receive` hook riêng cho project
+(`scripts/install-signed-push-hook.sh`) áp cùng luật cho mọi lần đẩy lên `main`.
+Kiểm sống 2026-12-06: commit không ký bị `pre-receive hook declined`, commit đã ký
+được nhận, merge của reviewer1 được nhận.
+
 `cosign attest` gắn ba chứng thực: SBOM CycloneDX, SLSA provenance và tóm tắt
 Trivy (`attestations/vuln-summary/v1`). Kyverno đòi đủ ba và `critical = 0`.
 
@@ -85,6 +90,13 @@ qua pfSense.
 `app.lab.local`. Từ namespace `sp-dev` (VLAN 10): clone và push commit đã ký lên
 GitLab được, mở app qua ingress được, Vault/Harbor/K3s API bị chặn
 (`scripts/dev-vlan-flow.sh`).
+
+## 2b. Cảnh báo khi DENY
+
+`securepipe-deny-alert.timer` (60 giây) đọc sự kiện `PolicyViolation` / `Resource
+Blocked` của Kyverno và mở issue GitLab nhãn `admission-deny`, mỗi policy + tài
+nguyên một issue (`scripts/deny-alert.py`). Kiểm sống 2026-12-06: bị chặn 03:02:48,
+issue mở 03:03:57. Chưa có kênh chat/email.
 
 ## 3. Secret và khóa
 
@@ -122,7 +134,7 @@ wsl.exe -d Ubuntu-24.04 -u root -- bash /home/starfall/securepipe-demo/onprem/te
 ## 5. Khởi động lại
 
 systemd: `securepipe-lab` → `securepipe-pfsense` → `securepipe-vlan`, `securepipe-gui`,
-`securepipe-rotate.timer`. Đã kiểm qua một lần WSL tắt đột ngột ngày 2026-12-04:
+`securepipe-rotate.timer`, `securepipe-deny-alert.timer`. Đã kiểm qua một lần WSL tắt đột ngột ngày 2026-12-04:
 tất cả tự lên lại. Cài lại sau khi sửa script (root): `onprem/systemd/install-vlan.sh`.
 
 ## 6. Chưa đạt / giới hạn
@@ -135,9 +147,9 @@ tất cả tự lên lại. Cài lại sau khi sửa script (root): `onprem/syst
 - Kyverno dùng public key ghim, không tra Vault trực tiếp lúc admission.
 - Robot Harbor tĩnh `ci` cũ vẫn tồn tại (test immutability và script demo còn dùng).
 - Không có Rekor/Fulcio (ký bằng Vault, verify bỏ tlog).
-- GitLab CE không có push rule: commit không ký vẫn push được lên nhánh, bị chặn ở pipeline (nên không merge/deploy được).
+- GitLab CE không có push rule: hook server chỉ bảo vệ `main`; nhánh khác vẫn nhận commit không ký và bị chặn ở pipeline.
 - Tóm tắt quét trong attestation là kết quả tại lúc build; CVE công bố sau đó chỉ bị bắt ở lần build kế tiếp.
-- 5 mục trong `docs/accepted-findings.json` đã quá hạn rà lại (chỉ cảnh báo).
+- 5 mục trong `docs/accepted-findings.json` là lỗi cài sẵn để demo, được chấp nhận tiếp tới 2027-01-15.
 - Provenance tự tạo, chưa đạt quá SLSA L1.
 - AWS fallback: hạ tầng dựng bằng Terraform từ máy này; GitHub Actions (OIDC) chỉ redeploy digest đã ghim.
 - `kyverno-reports-controller` nâng limit 768Mi bằng lệnh trực tiếp, chưa nằm trong helm values.
