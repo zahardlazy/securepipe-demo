@@ -93,6 +93,14 @@ if docker ps -a --format '{{.Names}}' | grep -q '^k3d-securepipe-server-0$'; the
     printf 'waiting for nodes: '
     "$KUBECTL" wait --for=condition=Ready node --all --timeout=180s >/dev/null
     echo ready
+    # Pods on a worker that was killed can keep phase=Running with STATUS
+    # Unknown, which the field selector above misses. Now that the nodes are
+    # back, remove those too so their controllers create fresh ones.
+    sleep 15
+    "$KUBECTL" get pod -A --no-headers 2>/dev/null | awk '$4=="Unknown"{print $1, $2}' |
+        while read -r ns pod; do
+            "$KUBECTL" delete pod -n "$ns" "$pod" --force --grace-period=0 >/dev/null 2>&1 || true
+        done
     printf 'waiting for kyverno pods: '
     "$KUBECTL" wait --for=condition=Ready pod -l app.kubernetes.io/instance=kyverno -n kyverno --timeout=180s >/dev/null
     echo ready

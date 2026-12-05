@@ -1,0 +1,14 @@
+[Unit]
+Description=SecurePipe on-prem lab bring-up
+After=docker.service
+Wants=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=starfall
+ExecStart=/usr/local/bin/securepipe-lab-up
+TimeoutStartSec=1800
+
+[Install]
+WantedBy=multi-user.target

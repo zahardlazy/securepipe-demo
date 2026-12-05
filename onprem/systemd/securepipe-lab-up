@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Boot helper for securepipe-lab.service (installed to /usr/local/bin).
+# Always run up.sh: it is idempotent. A healthy "edge" says nothing about the
+# other services - after a reboot Harbor can sit in Exited (its containers lose
+# the race for the harbor-log logging driver) while edge is already healthy.
+set -u
+export HOME=/home/starfall PATH=/usr/local/bin:/usr/bin:/bin:/home/starfall/.local/bin
+rm -f /tmp/securepipe-lab-ready
+bash /home/starfall/securepipe-demo/onprem/up.sh && touch /tmp/securepipe-lab-ready
