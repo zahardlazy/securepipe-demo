@@ -1,3 +1,26 @@
+# Tiến độ hiện tại (tạm dừng 2026-12-05)
+
+## Đã xong
+- Đóng các khoảng hở chính so với đề: lỗi boot Harbor, cổng commit ký, token deploy Vault động, Kyverno chặn CVE Critical / thiếu kết quả quét, ingress worker, CI/pod qua VLAN, luồng dev VLAN 10, linter IDE, tài liệu trước/sau.
+- Bằng chứng: pipeline lab 188 15/15; run_all không root 38 PASS; VLAN services 26 PASS; pfSense 638 probe 0 lệch; Kyverno 6/6; GitHub Security Scan (7ce5424) success.
+- Lab đã tắt, unit systemd disabled. AWS để ngủ, không đụng trong đợt này.
+
+## Đề xuất khắc phục giới hạn (CHƯA làm, chờ quyết định)
+1. Hook pre-receive trên GitLab server từ chối commit không ký.
+2. Rà 5 mục quá hạn trong docs/accepted-findings.json (nhóm quyết giữ hay sửa lỗi cố ý).
+3. Bỏ luật cổng 4443 (Notary đã bị Harbor bỏ), ghi rõ lệch so với đề.
+4. Harbor tách project staging/release; K3s chỉ pull từ release.
+5. Luật nftables lọc trong cùng VLAN, sinh từ vlan-lab/topology.py.
+- Khó, để hướng phát triển: secret registry động (plugin Vault, chưa kiểm), Rekor tự host, SLSA L2. Không giải quyết bằng phần mềm: một máy, VLAN ảo.
+
+## Việc khác còn treo
+- onprem/docs/slides/ chưa commit (người dùng đã giao slide cho Claude khác).
+
+## Bật lại
+`wsl.exe -d Ubuntu-24.04 -u root -- systemctl enable --now securepipe-lab securepipe-pfsense securepipe-vlan securepipe-gui securepipe-rotate.timer`
+
+---
+
 # Batch 9 progress (updated live)
 
 ## Task 1 — up.sh unseals Vault: DONE

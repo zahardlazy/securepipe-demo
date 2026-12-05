@@ -354,3 +354,4 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
 - Dashboard: PID file cũ sau reboot không còn bị coi là đang chạy.
 - Test: pipeline 185 15/15; pfSense policy 638 probe 0 lệch; vlan services 26 PASS; pfSense VM 9 PASS; fabric rc=0; rotation PASS.
 - Tài liệu: architecture.md thêm mục trước/sau; cập nhật demo-script.md, demo-3-loi.md.
+- 2026-12-05 tạm dừng: pipeline 188 (commit đã ký) 15/15; đẩy GitHub onprem/shift + main, Security Scan success; `systemctl disable --now` 5 unit, `down.sh`, 0 container; tắt WSL. Tiến độ và việc còn lại: docs/PROGRESS.md.
