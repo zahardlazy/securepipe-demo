@@ -373,3 +373,10 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
 - Kế hoạch còn lại: `onprem/docs/PLAN-hoan-thien.md`.
 - Sau thay đổi: pipeline lab 192 (e899522) 15/15, quality gate PASS không còn cảnh báo quá hạn; `demo-kyverno.sh` 6/6 và timer tự mở issue #8-11 cho các DENY của demo (đã đóng).
 - Timer cảnh báo để bật thường trực: không kéo lab lên (bỏ `Wants=`), cluster tắt thì chỉ ghi một dòng journal.
+
+## 2026-12-06 - Tổng duyệt demo sau khi thêm hook và cảnh báo
+- `demo-prep.sh` PREP-DONE; `demo-gitleaks-precommit.sh` PASS; `demo-gitleaks-ci.sh` PASS (MR !28); `demo-verify.sh` ALL PASS; `demo-kyverno.sh` 6/6 (trước đó).
+- Sửa lỗi sẽ hỏng khi demo: `demo-mr-flow.sh` còn đòi 4 job cũ (MR chạy 6) -> sửa, PASS (MR !27, pipeline 194). `demo-verify.sh` và `demo-pipeline-status.sh` thoát im lặng vì `read` trên file không có newline dưới `set -e` -> sửa.
+- Case 3: pod docker.io bị từ chối, pod image đã ký Running (apply bằng quyền serviceaccount headlamp).
+- Case 2 trọn vòng: `python3 onprem/demo/rehearse-case2.py` PASS: django cũ dừng ở quality-gate (196), sửa xanh (197), reviewer1 approve+merge được hook server nhận, main 198 build/ký/deploy, app trả `xanh-la-47`; revert qua MR (199, 200), app trả `1.0`.
+- Slide v5 còn 2 chỗ lệch: `onprem/docs/slide-v5-can-sua.md` (chưa sửa file slide).

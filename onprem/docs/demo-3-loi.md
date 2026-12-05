@@ -1,5 +1,7 @@
 # Demo 3 lỗi — cheat sheet (batch 13, đã kiểm chứng 2026-11-17)
 
+Tổng duyệt lại 2026-12-06: case 2 chạy trọn PASS (pipeline #196–#200, MR !29/!30), case 1 và case 3 đúng như dưới. Tự động hóa case 2 (~25 phút): `python3 onprem/demo/rehearse-case2.py`.
+
 Mọi thông điệp dưới đây là output THẬT đã chạy (bằng chứng: `onprem/docs/RUNLOG.md` batch 13, pipeline #114–#118, MR !12/!13). Điều hướng GUI chi tiết: `onprem/docs/demo-gui-storyboard.md`.
 
 ## Checklist chuẩn bị (trước giờ demo)

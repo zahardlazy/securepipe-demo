@@ -4,7 +4,7 @@
 # key. Prints PASS/FAIL per check. Secrets are never printed.
 set -euo pipefail
 CA="$HOME/lab-certs/lab-rootCA.pem"
-read -r PAT < ~/secrets/gitlab-pat
+PAT=$(cat ~/secrets/gitlab-pat)
 BASE="https://gitlab.lab.local/api/v4/projects/1"
 CS="$HOME/.local/bin/cosign"
 PIPE=$(curl -sS --cacert "$CA" --header "PRIVATE-TOKEN: $PAT" "$BASE/pipelines?ref=main&per_page=10" | python3 -c "import json,sys;print(next((p['id'] for p in json.load(sys.stdin) if p['status']=='success'), ''))")
@@ -23,7 +23,7 @@ if [ ! -x "$CS" ]; then
   mv /tmp/cosign-demo "$CS" && chmod +x "$CS"
 fi
 "$CS" version >/dev/null 2>&1 || { echo "FAIL: cosign not runnable"; exit 1; }
-read -r VTOKEN < ~/secrets/vault-root-token
+VTOKEN=$(cat ~/secrets/vault-root-token)
 export VAULT_ADDR=https://vault.lab.local
 export VAULT_TOKEN="$VTOKEN"
 export VAULT_CACERT="$CA"
