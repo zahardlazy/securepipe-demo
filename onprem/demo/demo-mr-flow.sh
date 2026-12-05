@@ -61,7 +61,8 @@ git -c "http.https://gitlab.lab.local/.extraheader=Authorization: Basic $ROOTAUT
 git worktree add -b "$BRANCH" "$WT" FETCH_HEAD >/dev/null
 echo "demo marker $(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$WT/onprem/demo/.mr-flow-marker"
 git -C "$WT" add onprem/demo/.mr-flow-marker
-git -C "$WT" -c user.name=dev1 -c user.email=dev1@lab.local commit -q -m "demo: feature branch for MR flow"
+git -C "$WT" -c user.name=dev1 -c user.email=dev1@lab.local -c gpg.format=ssh \
+    -c user.signingkey="$SECRETS/dev1-signing" commit -q -S -m "demo: feature branch for MR flow"
 
 # --- A. direct push to main by dev1 must be rejected ---
 if push_as "$WT" dev1 "$DEV1_PAT" HEAD refs/heads/main 2>/tmp/mr-flow-push.err; then

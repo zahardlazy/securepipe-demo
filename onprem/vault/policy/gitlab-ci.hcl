@@ -26,9 +26,14 @@ path "kv/data/ci/harbor" {
   capabilities = ["read"]
 }
 
-# Read-only access to the CI kubeconfig (k3d serverlb, lab network).
-path "kv/data/ci/kubeconfig" {
+# Deploy: no stored kubeconfig. Vault mints a 15-minute service-account token
+# per job; the cluster address and CA are public data.
+path "kv/data/ci/cluster" {
   capabilities = ["read"]
+}
+
+path "kubernetes/creds/ci-deployer" {
+  capabilities = ["update"]
 }
 
 # Read-only access to the DefectDojo API token (batch 12; findings dashboard).

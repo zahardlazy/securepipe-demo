@@ -14,6 +14,8 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 BRIDGE=sp-br-trunk
 DEV_NS=sp-dev
 FRONT_IMAGE=nginx:stable-alpine
+CERTS=${SP_CERTS:-/home/starfall/lab-certs}
+CI_NAMES="harbor.lab.local vault.lab.local sonarqube.lab.local defectdojo.lab.local k3d-securepipe-serverlb"
 NODES="k3d-securepipe-server-0 k3d-securepipe-agent-1-0 k3d-securepipe-agent-2-0 k3d-securepipe-agent-3-0"
 # container            port-name       vlan ip
 ATTACH="gitlab                  gitlab    100 192.168.10.10
@@ -61,14 +63,40 @@ node_hosts() { # <node> add|remove
     docker exec "$1" sh -c "grep -v '# sp-vlan' /etc/hosts > /tmp/h; $add cat /tmp/h > /etc/hosts"
 }
 
-# CI job containers resolve these two names to the runner's lab address, where the
+# Pods (Kyverno among them) resolve harbor.lab.local to the VLAN address too.
+pod_dns() { # add|remove
+    local k="docker exec -i k3d-securepipe-server-0 kubectl -n kube-system"
+    if [ "$1" = add ]; then
+        $k apply -f - >/dev/null <<'YAML'
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: coredns-custom
+  namespace: kube-system
+data:
+  harbor.server: |
+    harbor.lab.local:53 {
+        hosts {
+            192.168.10.40 harbor.lab.local
+        }
+    }
+YAML
+    else
+        $k delete configmap coredns-custom --ignore-not-found </dev/null >/dev/null
+    fi
+    $k rollout restart deployment/coredns </dev/null >/dev/null
+}
+
+# CI job containers resolve these names to the runner's lab address, where the
 # "ci" forwarder (front/ci.conf) relays them over the VLANs from 192.168.10.15.
 # The names stay, so TLS verification is unchanged. The runner reloads the file.
 runner_extra_hosts() { # add|remove
-    local cfg=/etc/gitlab-runner/config.toml line="" ip
+    local cfg=/etc/gitlab-runner/config.toml line="" list ip n
     if [ "$1" = add ]; then
         ip=$(docker inspect -f '{{(index .NetworkSettings.Networks "lab").IPAddress}}' gitlab-runner)
-        line="s|^\\( *\\)network_mode = .*|&\\n\\1extra_hosts = [\"harbor.lab.local:$ip\", \"k3d-securepipe-serverlb:$ip\"] # sp-vlan|"
+        list=""
+        for n in $CI_NAMES; do list="$list${list:+, }\"$n:$ip\""; done
+        line="s|^\\( *\\)network_mode = .*|&\\n\\1extra_hosts = [$list] # sp-vlan|"
     fi
     docker exec gitlab-runner sed -i -e '/# sp-vlan$/d' ${line:+-e "$line"} "$cfg"
 }
@@ -101,7 +129,13 @@ cmd_up() {
     done <<<"$ATTACH"
     for f in $FRONTS; do
         docker rm -f "sp-front-${f%%:*}" >/dev/null 2>&1 || true
-        docker run -d --name "sp-front-${f%%:*}" --network "container:${f#*:}" \
+        mounts=()
+        if [ "${f%%:*}" = ci ]; then
+            for n in vault sonarqube defectdojo; do
+                mounts+=(-v "$CERTS/$n.lab.local.crt:/certs/$n.lab.local.crt:ro" -v "$CERTS/$n.lab.local.key:/certs/$n.lab.local.key:ro")
+            done
+        fi
+        docker run -d --name "sp-front-${f%%:*}" --network "container:${f#*:}" "${mounts[@]}" \
             -v "$HERE/front/${f%%:*}.conf:/etc/nginx/nginx.conf:ro" "$FRONT_IMAGE" >/dev/null
     done
     # developer workstation: a plain namespace, VLAN 10 being its only network
@@ -118,14 +152,16 @@ cmd_up() {
     ip netns exec "$DEV_NS" ping -c1 -W2 192.168.1.1 >/dev/null || die "no reply from 192.168.1.1"
     log "$DEV_NS -> VLAN 10 192.168.1.50"
     for n in $NODES; do node_hosts "$n" add; done
-    log "k3s nodes resolve harbor.lab.local to 192.168.10.40"
+    pod_dns add
+    log "k3s nodes and pods resolve harbor.lab.local to 192.168.10.40"
     runner_extra_hosts add
-    log "CI jobs reach Harbor and the K3s API over the VLANs"
+    log "CI jobs reach Harbor, Vault, SonarQube, DefectDojo and the K3s API over the VLANs"
 }
 
 cmd_down() {
     for n in $NODES; do node_hosts "$n" remove || true; done
     runner_extra_hosts remove || true
+    pod_dns remove || true
     for f in $FRONTS; do docker rm -f "sp-front-${f%%:*}" >/dev/null 2>&1 || true; done
     while read -r _ port _ _; do ip link del "sp-t-$port" 2>/dev/null || true; done <<<"$ATTACH"
     ip link del sp-t-dev 2>/dev/null || true

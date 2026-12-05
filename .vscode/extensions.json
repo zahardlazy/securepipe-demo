@@ -1,0 +1,8 @@
+{
+  "recommendations": [
+    "semgrep.semgrep",
+    "aquasecurityofficial.trivy-vulnerability-scanner",
+    "exiasr.hadolint",
+    "hashicorp.terraform"
+  ]
+}

@@ -21,6 +21,20 @@ stages:
   - deploy
   - vault-proof
 
+# --- secrets: every commit after the baseline must be signed by a known key ---
+# GitLab CE has no "reject unsigned commits" push rule, so the pipeline enforces
+# it. ALLOWED_SIGNERS (file) and SIGNING_BASELINE are protected project
+# variables, outside the reach of the commit being judged.
+commit-signature:
+  stage: secrets
+  image: alpine:3.20
+  variables:
+    GIT_STRATEGY: clone
+    GIT_DEPTH: 0
+  script:
+    - apk add --no-cache git openssh-keygen >/dev/null
+    - sh onprem/ci/scripts/verify_commit_signatures.sh "$SIGNING_BASELINE" "$ALLOWED_SIGNERS"
+
 # --- secrets: gitleaks with the repo config and fingerprint baseline ---
 gitleaks:
   stage: secrets
@@ -309,11 +323,19 @@ trivy-image:
         exit 1
       fi
       echo 'IMAGE-GATE-OK'
+    # summary the admission controller re-checks (attested in the next stage)
+    - |
+      jq '{scanner: "trivy", version: env.TRIVY_VERSION,
+           critical: ([.Results[]?.Vulnerabilities[]? | select(.Severity == "CRITICAL")] | length),
+           high: ([.Results[]?.Vulnerabilities[]? | select(.Severity == "HIGH")] | length)}' \
+        trivy-image-results.json > vuln-summary.json
+      cat vuln-summary.json
   artifacts:
     when: always
     expire_in: 1 day
     paths:
       - trivy-image-results.json
+      - vuln-summary.json
   cache:
     key: trivy-cache
     paths:
@@ -455,6 +477,8 @@ cosign-attest:
       artifacts: true
     - job: sbom-syft
       artifacts: true
+    - job: trivy-image
+      artifacts: true
   variables:
     IMAGE_DEST: harbor.lab.local/securepipe/app
     COSIGN_VERSION: "3.1.4"
@@ -506,7 +530,14 @@ cosign-attest:
       VAULT_CACERT=/usr/local/share/ca-certificates/lab-rootCA.crt \
       SSL_CERT_FILE=/usr/local/share/ca-certificates/lab-rootCA.crt \
       cosign attest --signing-config /tmp/signing-config.json --predicate slsa-provenance.json --type slsaprovenance1 --key hashivault://cosign --yes "${IMAGE_DEST}@${IMAGE_DIGEST}"
-    - echo "COSIGN-ATTEST-OK (cyclonedx SBOM + slsaprovenance1, SLSA L1, no tlog)"
+    - test -s vuln-summary.json
+    - |
+      VAULT_ADDR=https://vault.lab.local \
+      VAULT_TOKEN="$VAULT_TOKEN" \
+      VAULT_CACERT=/usr/local/share/ca-certificates/lab-rootCA.crt \
+      SSL_CERT_FILE=/usr/local/share/ca-certificates/lab-rootCA.crt \
+      cosign attest --signing-config /tmp/signing-config.json --predicate vuln-summary.json --type https://securepipe.lab/attestations/vuln-summary/v1 --key hashivault://cosign --yes "${IMAGE_DEST}@${IMAGE_DIGEST}"
+    - echo "COSIGN-ATTEST-OK (cyclonedx SBOM + slsaprovenance1 + vulnerability summary, SLSA L1, no tlog)"
 
 # --- verify: signature + both attestations by digest; FAILS if anything is missing ---
 cosign-verify:
@@ -584,7 +615,11 @@ cosign-verify:
       SSL_CERT_FILE=/usr/local/share/ca-certificates/lab-rootCA.crt \
       cosign verify-attestation --key /tmp/cosign.pub --insecure-ignore-tlog --type slsaprovenance1 "${IMAGE_DEST}@${IMAGE_DIGEST}" > /tmp/va-prov.json
       test -s /tmp/va-prov.json
-    - echo "COSIGN-VERIFY-OK (signature via Vault transit, SBOM + provenance attestations verified by digest)"
+    - |
+      SSL_CERT_FILE=/usr/local/share/ca-certificates/lab-rootCA.crt \
+      cosign verify-attestation --key /tmp/cosign.pub --insecure-ignore-tlog --type https://securepipe.lab/attestations/vuln-summary/v1 "${IMAGE_DEST}@${IMAGE_DIGEST}" > /tmp/va-vuln.json
+      test -s /tmp/va-vuln.json
+    - echo "COSIGN-VERIFY-OK (signature via Vault transit; SBOM, provenance and vulnerability attestations verified by digest)"
 
 # --- dojo-report: upload Semgrep + Trivy findings to DefectDojo (batch 12) ---
 # The findings dashboard for the reviewer (Luồng 5, C1NE10.docx). The API token
@@ -679,11 +714,11 @@ quality-gate:
     - python3 onprem/ci/scripts/quality_gate.py --trivy trivy-results.json --semgrep semgrep-results.json --baseline docs/accepted-findings.json
 
 # --- deploy: apply the pipeline's signed image to k3d (main only) ---
-# Kubeconfig comes from Vault KV kv/ci/kubeconfig (server: https://k3d-securepipe-serverlb:6443,
-# reachable on the docker network 'lab'; DNS SAN already in the k3s API cert).
-# The deploy job applies onprem/k8s/securepipe-app.yaml with __IMAGE__ replaced by
-# the pipeline's own image digest, waits for rollout, then asserts the running
-# pod's imageID digest equals the pipeline digest.
+# Credentials come from Vault's Kubernetes secrets engine (role ci-deployer,
+# 15 minutes, namespace securepipe-app only). The deploy job applies
+# onprem/k8s/securepipe-app.yaml with __IMAGE__ replaced by the pipeline's own
+# image digest, waits for rollout, then asserts the running pod's imageID digest
+# equals the pipeline digest.
 deploy-securepipe:
   rules:
     # main only: merge-request pipelines run scans + gate only
@@ -724,21 +759,26 @@ deploy-securepipe:
     - |
       VAULT_TOKEN=$(curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt -X POST -H 'Content-Type: application/json' --data-binary @/tmp/login.json https://vault.lab.local/v1/auth/jwt/login | jq -r '.auth.client_token // empty')
       test -n "$VAULT_TOKEN" || { echo 'VAULT-LOGIN-FAILED'; exit 1; }
-    # kubeconfig from Vault KV (single path, policy-extended for this job only);
-    # written to a 0600 file, never printed
+    # no stored kubeconfig: Vault's Kubernetes engine mints a token for the
+    # ci-deployer service account that expires after 15 minutes
     - |
-      curl -sS --cacert /usr/local/share/ca-certificates/lab-rootCA.crt \
-        -H "X-Vault-Token: $VAULT_TOKEN" https://vault.lab.local/v1/kv/data/ci/kubeconfig \
-        | jq -r '.data.data.kubeconfig // empty' > /tmp/kubeconfig
-      test -s /tmp/kubeconfig || { echo 'KV-KUBECONFIG-READ-FAILED'; exit 1; }
-      chmod 600 /tmp/kubeconfig
-      grep -q '127.0.0.1' /tmp/kubeconfig && { echo 'KUBECONFIG-NOT-LAB-NETWORK'; exit 1; }
-      grep -q 'k3d-securepipe-serverlb:6443' /tmp/kubeconfig || { echo 'KUBECONFIG-UNEXPECTED-SERVER'; exit 1; }
+      CA_ARG=/usr/local/share/ca-certificates/lab-rootCA.crt
+      CLUSTER=$(curl -sS --cacert $CA_ARG -H "X-Vault-Token: $VAULT_TOKEN" https://vault.lab.local/v1/kv/data/ci/cluster)
+      CREDS=$(curl -sS --cacert $CA_ARG -H "X-Vault-Token: $VAULT_TOKEN" -X POST -d '{"kubernetes_namespace":"securepipe-app"}' https://vault.lab.local/v1/kubernetes/creds/ci-deployer)
+      printf '%s' "$CLUSTER" | jq -er '.data.data.ca' > /tmp/cluster-ca.crt
+      SERVER=$(printf '%s' "$CLUSTER" | jq -er '.data.data.server')
+      K8S_TOKEN=$(printf '%s' "$CREDS" | jq -er '.data.service_account_token') || { echo 'K8S-CREDS-FAILED'; printf '%s' "$CREDS" | jq -c '{errors}'; exit 1; }
+      echo "K8S-DYNAMIC-TOKEN-OK (ttl $(printf '%s' "$CREDS" | jq -r '.lease_duration')s, value not printed)"
+      export KUBECONFIG=/tmp/kubeconfig
+      umask 077
+      kubectl config set-cluster lab --server="$SERVER" --certificate-authority=/tmp/cluster-ca.crt --embed-certs=true >/dev/null
+      kubectl config set-credentials ci --token="$K8S_TOKEN" >/dev/null
+      kubectl config set-context lab --cluster=lab --user=ci --namespace=securepipe-app >/dev/null
+      kubectl config use-context lab >/dev/null
     # render the manifest with the pipeline's digest, then deploy
     - |
       export KUBECONFIG=/tmp/kubeconfig
       sed "s|__IMAGE__|${IMAGE_DEST}@${IMAGE_DIGEST}|" onprem/k8s/securepipe-app.yaml > /tmp/securepipe-app.yaml
-      kubectl create namespace securepipe-app --dry-run=client -o yaml | kubectl apply -f -
       kubectl apply -f /tmp/securepipe-app.yaml
     - |
       export KUBECONFIG=/tmp/kubeconfig

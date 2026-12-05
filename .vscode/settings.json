@@ -1,0 +1,5 @@
+{
+  "semgrep.scan.configuration": ["p/python", "p/secrets", "p/dockerfile"],
+  "semgrep.scan.onlyGitDirty": false,
+  "hadolint.hadolintPath": "hadolint"
+}

@@ -1,0 +1,21 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: securepipe-app
+  namespace: securepipe-app
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts: [app.lab.local]
+      secretName: app-tls
+  rules:
+    - host: app.lab.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: securepipe-app
+                port:
+                  number: 80

@@ -24,11 +24,6 @@
       "review_by": "2026-10-22"
     },
     {
-      "fingerprint": "Dockerfile:dockerfile.security.missing-user.missing-user:12",
-      "reason": "Image chay voi root (Dockerfile cua Phuc, PR #17, 16/10). Quick win Sprint 3: them USER. Khong sua ngay de giu smoke-test Build Image vua xanh on dinh.",
-      "review_by": "2026-10-22"
-    },
-    {
       "fingerprint": "app/app.py:python.flask.security.injection.tainted-sql-string.tainted-sql-string:35",
       "reason": "[SEEDED #3 - bonus for SAST] SQL injection CO Y (f-string + request.args, xem comment dong 24) — vat lieu demo Semgrep. Finding nay ton tai tu truoc nhung TANG VINH do app.py co UTF-8 BOM lam semgrep khong parse duoc file; BOM da duoc Phuc go bo trong PR #25 (BUG-003) nen rule python.* bat dau match. Chua vao baseline ngay 17/10 sau khi gate chan PR #25 (dung hanh vi).",
       "review_by": "2026-10-23"

@@ -1,0 +1,86 @@
+# Identities behind Vault's Kubernetes secrets engine.
+#   vault-integration/vault-token-issuer  Vault uses it only to mint tokens
+#   securepipe-app/ci-deployer            what a minted token may do
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: vault-integration
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: vault-token-issuer
+  namespace: vault-integration
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: vault-token-issuer
+  namespace: vault-integration
+  annotations:
+    kubernetes.io/service-account.name: vault-token-issuer
+type: kubernetes.io/service-account-token
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ci-deployer
+  namespace: securepipe-app
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: vault-token-issuer
+  namespace: securepipe-app
+rules:
+  - apiGroups: [""]
+    resources: ["serviceaccounts/token"]
+    resourceNames: ["ci-deployer"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: vault-token-issuer
+  namespace: securepipe-app
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: vault-token-issuer
+subjects:
+  - kind: ServiceAccount
+    name: vault-token-issuer
+    namespace: vault-integration
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: ci-deployer
+  namespace: securepipe-app
+rules:
+  - apiGroups: [""]
+    resources: ["services"]
+    verbs: ["get", "list", "watch", "create", "patch", "update"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list", "watch", "create", "patch", "update"]
+  - apiGroups: ["apps"]
+    resources: ["replicasets"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ci-deployer
+  namespace: securepipe-app
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: ci-deployer
+subjects:
+  - kind: ServiceAccount
+    name: ci-deployer
+    namespace: securepipe-app

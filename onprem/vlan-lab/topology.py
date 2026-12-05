@@ -64,6 +64,9 @@ FLOWS: tuple[Flow, ...] = (
     Flow(("ci",), "192.168.10.30", "tcp", (8080, 9000), "CI scan reports to security servers"),
     Flow(("ci",), "192.168.10.40", "tcp", (443, 4443), "CI pushes signed artifacts to Harbor"),
     Flow(("gitlab", "ci"), "192.168.20.100", "tcp", (6443,), "SCM/runner deploys through K3s API"),
+    Flow(("dev",), "192.168.20.101", "tcp", (80, 443), "Developer to application ingress (worker 1)"),
+    Flow(("dev",), "192.168.20.102", "tcp", (80, 443), "Developer to application ingress (worker 2)"),
+    Flow(("dev",), "192.168.20.103", "tcp", (80, 443), "Developer to application ingress (worker 3)"),
     Flow(("k3s-control", "k3s-worker-1", "k3s-worker-2", "k3s-worker-3"), "192.168.10.40", "tcp", (443,), "K3s pulls signed artifacts from Harbor"),
 )
 
