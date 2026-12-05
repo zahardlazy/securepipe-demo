@@ -54,8 +54,11 @@ def main():
         with urllib.request.urlopen(req, context=ctx, timeout=30) as resp:
             return json.loads(resp.read())
 
-    out = subprocess.run([KUBECTL, "get", "events", "-A", "-o", "json"],
-                         check=True, capture_output=True, text=True, timeout=60).stdout
+    try:
+        out = subprocess.run([KUBECTL, "get", "events", "-A", "-o", "json"],
+                             check=True, capture_output=True, text=True, timeout=60).stdout
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+        return print(f"deny-alert: cluster not reachable, nothing to do ({type(exc).__name__})")
     found = blocked(json.loads(out)["items"])
     if not found:
         return print("deny-alert: no blocked admissions")

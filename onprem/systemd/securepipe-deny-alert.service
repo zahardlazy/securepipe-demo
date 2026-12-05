@@ -1,7 +1,7 @@
 [Unit]
 Description=SecurePipe: report Kyverno admission denials as GitLab issues
 After=securepipe-lab.service
-Wants=securepipe-lab.service
+# no Wants=: a timer tick must never start a lab that was shut down
 
 [Service]
 Type=oneshot
