@@ -19,8 +19,13 @@ ensure_venv() {
     fi
 }
 
+# a PID file survives a reboot and the number gets reused: check it is our process
+running() {
+    [ -f "$PIDFILE" ] && grep -qa 'backend.app:app' "/proc/$(cat "$PIDFILE")/cmdline" 2>/dev/null
+}
+
 stop() {
-    if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
+    if running; then
         local pid
         pid=$(cat "$PIDFILE")
         kill "$pid"
@@ -34,7 +39,7 @@ stop() {
 
 start() {
     [ -f "$DASH/.env" ] || { echo "ERROR: $DASH/.env missing - run: python3 $DASH/setup/setup_credentials.py" >&2; exit 1; }
-    if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
+    if running; then
         echo "collector already running (pid $(cat "$PIDFILE"))"; return
     fi
     ensure_venv
@@ -81,6 +86,6 @@ case "${1:-start}" in
     start) start ;;
     stop) stop ;;
     restart) stop; sleep 3; start ;;
-    status) if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then echo "running pid $(cat "$PIDFILE")"; else echo "stopped"; fi ;;
+    status) if running; then echo "running pid $(cat "$PIDFILE")"; else echo "stopped"; fi ;;
     *) echo "usage: $0 [start|stop|restart|status]" >&2; exit 2 ;;
 esac
