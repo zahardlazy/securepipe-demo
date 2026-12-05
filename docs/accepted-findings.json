@@ -15,28 +15,28 @@
   "semgrep_error_findings": [
     {
       "fingerprint": "app/app.py:generic.secrets.security.detected-aws-access-key-id-value.detected-aws-access-key-id-value:10",
-      "reason": "[SEEDED #1] secret gia de test scanner. Gia tri that da bi redacted tuan truoc (github push protection), hien la placeholder — rule van match theo ten bien AWS_ACCESS_KEY_ID. Khong phai credential that.",
-      "review_by": "2026-10-22"
+      "reason": "[SEEDED #1] secret gia de test scanner. Gia tri that da bi redacted tuan truoc (github push protection), hien la placeholder — rule van match theo ten bien AWS_ACCESS_KEY_ID. Khong phai credential that. | Re-review 2026-12-06: planted demo flaw still present in app/app.py:10; kept for the defense (previous date 2026-10-22).",
+      "review_by": "2027-01-15"
     },
     {
       "fingerprint": "app/app.py:generic.secrets.security.detected-aws-secret-access-key.detected-aws-secret-access-key:11",
-      "reason": "[SEEDED #1] secret gia (AWS public example format, khong hoat dong) de chung minh Gitleaks/Semgrep/TruffleHog bat duoc secret. Xoa khoi app.py khi het nhu cau demo.",
-      "review_by": "2026-10-22"
+      "reason": "[SEEDED #1] secret gia (AWS public example format, khong hoat dong) de chung minh Gitleaks/Semgrep/TruffleHog bat duoc secret. Xoa khoi app.py khi het nhu cau demo. | Re-review 2026-12-06: planted demo flaw still present in app/app.py:11; kept for the defense (previous date 2026-10-22).",
+      "review_by": "2027-01-15"
     },
     {
       "fingerprint": "app/app.py:python.flask.security.injection.tainted-sql-string.tainted-sql-string:35",
-      "reason": "[SEEDED #3 - bonus for SAST] SQL injection CO Y (f-string + request.args, xem comment dong 24) — vat lieu demo Semgrep. Finding nay ton tai tu truoc nhung TANG VINH do app.py co UTF-8 BOM lam semgrep khong parse duoc file; BOM da duoc Phuc go bo trong PR #25 (BUG-003) nen rule python.* bat dau match. Chua vao baseline ngay 17/10 sau khi gate chan PR #25 (dung hanh vi).",
-      "review_by": "2026-10-23"
+      "reason": "[SEEDED #3 - bonus for SAST] SQL injection CO Y (f-string + request.args, xem comment dong 24) — vat lieu demo Semgrep. Finding nay ton tai tu truoc nhung TANG VINH do app.py co UTF-8 BOM lam semgrep khong parse duoc file; BOM da duoc Phuc go bo trong PR #25 (BUG-003) nen rule python.* bat dau match. Chua vao baseline ngay 17/10 sau khi gate chan PR #25 (dung hanh vi). | Re-review 2026-12-06: planted demo flaw still present in app/app.py:35; kept for the defense (previous date 2026-10-23).",
+      "review_by": "2027-01-15"
     },
     {
       "fingerprint": "app/app.py:python.django.security.injection.tainted-sql-string.tainted-sql-string:35",
-      "reason": "[SEEDED #3] Cung dong SQL injection nhu flask rule (rule django danh sai framework nhung van la 1 loi that o dong 35). Chi tich xem entry flask phia tren. Mot finding thuc te = 3 rule cung bao —KHONG duoc loai Trung lap de mat tin gap (finding phai nhin thay duoc).",
-      "review_by": "2026-10-23"
+      "reason": "[SEEDED #3] Cung dong SQL injection nhu flask rule (rule django danh sai framework nhung van la 1 loi that o dong 35). Chi tich xem entry flask phia tren. Mot finding thuc te = 3 rule cung bao —KHONG duoc loai Trung lap de mat tin gap (finding phai nhin thay duoc). | Re-review 2026-12-06: planted demo flaw still present in app/app.py:35; kept for the defense (previous date 2026-10-23).",
+      "review_by": "2027-01-15"
     },
     {
       "fingerprint": "app/app.py:python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query:35",
-      "reason": "[SEEDED #3] Cung dong SQL injection nhu flask rule (goc nhin cua rule sqlalchemy: raw query). Chi tich xem entry flask phia tren.",
-      "review_by": "2026-10-23"
+      "reason": "[SEEDED #3] Cung dong SQL injection nhu flask rule (goc nhin cua rule sqlalchemy: raw query). Chi tich xem entry flask phia tren. | Re-review 2026-12-06: planted demo flaw still present in app/app.py:35; kept for the defense (previous date 2026-10-23).",
+      "review_by": "2027-01-15"
     }
   ]
 }

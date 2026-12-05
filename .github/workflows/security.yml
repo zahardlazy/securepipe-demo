@@ -275,6 +275,8 @@ jobs:
     name: Build + Sign (Cosign keyless)
     # Chi chay tren push main / workflow_dispatch — PR khong day image.
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    # Nothing is built or signed unless the quality gate has passed.
+    needs: [quality-gate]
     runs-on: ubuntu-latest
     permissions:
       contents: read
