@@ -3,7 +3,7 @@
 # Proves:
 #   A. dev1 (Developer) cannot push directly to main (protected: Maintainers)
 #   B. dev1 can push a feature branch
-#   C. the MR pipeline runs gitleaks + semgrep + trivy-fs + quality-gate ONLY
+#   C. the MR pipeline runs commit-signature, gitleaks, semgrep, trivy-fs, sonarqube, quality-gate ONLY
 #      (no build, no Harbor push, no sign, no Vault login) and goes green
 # Cleanup: closes the MR, deletes the branch remotely and locally.
 # Secrets: ~/secrets/gitlab-dev1-pat (600, never printed).
@@ -106,7 +106,7 @@ if [ "$STATUS" = success ]; then
     JOBS=$(api "$GITLAB/api/v4/projects/$PROJ/pipelines/$PIPE_ID/jobs" \
         | python3 -c 'import json,sys; js=json.load(sys.stdin); print(",".join(sorted(j["name"] for j in js)))')
     echo "MR pipeline jobs: $JOBS"
-    if [ "$JOBS" = "gitleaks,quality-gate,semgrep,trivy-fs" ]; then
+    if [ "$JOBS" = "commit-signature,gitleaks,quality-gate,semgrep,sonarqube,trivy-fs" ]; then
         ok "E: MR pipeline ran scans + gate only (no build/Harbor/sign/Vault)"
     else
         bad "E: unexpected job set in MR pipeline: $JOBS"
