@@ -6,6 +6,7 @@
 # Case 4: an image from docker.io -> DENIED
 # Output saved to onprem/docs/task3-kyverno-proof.txt. Secrets are never printed.
 set -euo pipefail
+export PATH="$HOME/.local/bin:$PATH"
 
 SECRETS="$HOME/secrets"
 CA="$HOME/lab-certs/lab-rootCA.pem"
@@ -124,10 +125,57 @@ else
   result fail "Case 4: docker.io image was NOT denied"
 fi
 
+# --- CASES 5 and 6: correctly signed, but the scan evidence says no ---
+ATT=$(mktemp -d)
+DOCKER_CONFIG=$ATT SSL_CERT_FILE=$CA cosign login harbor.lab.local -u "$ROBOT_NAME" --password-stdin \
+  < "$SECRETS/harbor-robot-securepipe-ci.secret" >/dev/null 2>&1
+DOCKER_CONFIG=$ATT cosign signing-config create --out "$ATT/signing.json" >/dev/null 2>&1
+vcosign() {
+  DOCKER_CONFIG=$ATT SSL_CERT_FILE=$CA VAULT_ADDR=https://vault.lab.local VAULT_CACERT=$CA \
+    VAULT_TOKEN="$(cat "$SECRETS/vault-root-token")" cosign "$@" >/dev/null 2>&1
+}
+signed_test_image() { # <label> -> prints repo@digest of a fresh, signed image with SBOM and provenance
+  local ref="harbor.lab.local/securepipe/task3-unsigned:$1-$$" digest
+  printf 'FROM busybox:1.36.1\nLABEL case="%s-%s"\n' "$1" "$(date +%s%N)" |
+    docker exec -i "$DIND" docker build -q -t "$ref" - >/dev/null
+  digest=$(docker exec "$DIND" docker push "$ref" | grep -o 'sha256:[a-f0-9]\{64\}' | tail -1)
+  ref="harbor.lab.local/securepipe/task3-unsigned@$digest"
+  printf '{"bomFormat":"CycloneDX","specVersion":"1.5","version":1}' > "$ATT/sbom.json"
+  printf '{"buildDefinition":{"buildType":"https://securepipe.lab/test","externalParameters":{}},"runDetails":{"builder":{"id":"https://securepipe.lab/test"}}}' > "$ATT/prov.json"
+  vcosign sign --signing-config "$ATT/signing.json" --key hashivault://cosign --yes "$ref"
+  vcosign attest --signing-config "$ATT/signing.json" --predicate "$ATT/sbom.json" --type cyclonedx --key hashivault://cosign --yes "$ref"
+  vcosign attest --signing-config "$ATT/signing.json" --predicate "$ATT/prov.json" --type slsaprovenance1 --key hashivault://cosign --yes "$ref"
+  echo "$ref"
+}
+expect_denied() { # <case> <pod> <image> <what>
+  log "image: $3"
+  out=$("$KUBECTL" -n "$NS" run "$2" --image="$3" 2>&1) || true
+  log "kubectl output: $out"
+  if ! "$KUBECTL" -n "$NS" get pod "$2" >/dev/null 2>&1 && echo "$out" | grep -q 'verify-securepipe-images'; then
+    result pass "Case $1: $4 DENIED at admission"
+  else
+    result fail "Case $1: $4 was NOT denied"
+  fi
+}
+
+log ""
+log "--- Case 5: signed image whose scan summary reports a CRITICAL vulnerability ---"
+IMG=$(signed_test_image critical)
+printf '{"scanner":"trivy","version":"test","critical":2,"high":0}' > "$ATT/vuln.json"
+vcosign attest --signing-config "$ATT/signing.json" --predicate "$ATT/vuln.json" \
+  --type https://securepipe.lab/attestations/vuln-summary/v1 --key hashivault://cosign --yes "$IMG"
+expect_denied 5 task3-critical "$IMG" "image with a CRITICAL vulnerability"
+
+log ""
+log "--- Case 6: signed image without any scan summary ---"
+IMG=$(signed_test_image noscan)
+expect_denied 6 task3-noscan "$IMG" "image without a scan attestation"
+rm -rf "$ATT"
+
 # --- cleanup: test pods and test images ---
 log ""
 log "--- Cleanup ---"
-"$KUBECTL" -n "$NS" delete pod task3-signed task3-unsigned task3-repoint task3-dockerio --ignore-not-found >/dev/null 2>&1 || true
+"$KUBECTL" -n "$NS" delete pod task3-signed task3-unsigned task3-repoint task3-dockerio task3-critical task3-noscan --ignore-not-found >/dev/null 2>&1 || true
 log "test pods deleted (remaining in ns: $("$KUBECTL" -n "$NS" get pods --no-headers 2>/dev/null | wc -l))"
 read -r HARBOR_PASS < "$SECRETS/harbor-admin-password" || true
 for API_DEL in "projects/securepipe/repositories/task3-unsigned"; do

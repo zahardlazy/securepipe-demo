@@ -9,8 +9,8 @@ metadata:
     policies.kyverno.io/subject: Pod
     policies.kyverno.io/description: >-
       Images from harbor.lab.local/securepipe must carry a cosign signature from
-      the Vault transit key (onprem/k8s/cosign.pub) plus the cyclonedx SBOM and
-      slsaprovenance1 attestations. The lab has no Rekor/Fulcio so tlog and SCT
+      the Vault transit key (onprem/k8s/cosign.pub) plus the cyclonedx SBOM,
+      slsaprovenance1 and vulnerability-summary attestations (zero CRITICAL). The lab has no Rekor/Fulcio so tlog and SCT
       checks are ignored. mutateDigest and verifyDigest are enforced.
 spec:
   validationFailureAction: Enforce
@@ -75,3 +75,23 @@ spec:
                           ignoreTlog: true
                         ctlog:
                           ignoreSCT: true
+            # the image scan result, signed by the pipeline: no CRITICAL may remain
+            - predicateType: https://securepipe.lab/attestations/vuln-summary/v1
+              attestors:
+                - count: 1
+                  entries:
+                    - keys:
+                        publicKeys: |-
+                          -----BEGIN PUBLIC KEY-----
+                          MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZ5TlcECMrGLFxTtcUs5tVZA0uo7g
+                          ANdut+R4szOttPXimKDAs4wNf4fTCjoRFV+K/+BG4k5lw3cqy4L8otRMAw==
+                          -----END PUBLIC KEY-----
+                        rekor:
+                          ignoreTlog: true
+                        ctlog:
+                          ignoreSCT: true
+              conditions:
+                - all:
+                    - key: "{{ critical }}"
+                      operator: Equals
+                      value: 0
