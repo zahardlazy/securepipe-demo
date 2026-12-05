@@ -371,3 +371,5 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
 - GitHub `security.yml`: `build-sign` thêm `needs: [quality-gate]`. Verify: run 47557596820 success, Build bắt đầu 19:07:08Z sau gate 19:07:06Z.
 - 5 finding cố ý trong `docs/accepted-findings.json`: rà lại, `review_by` 2027-01-15, ghi lý do.
 - Kế hoạch còn lại: `onprem/docs/PLAN-hoan-thien.md`.
+- Sau thay đổi: pipeline lab 192 (e899522) 15/15, quality gate PASS không còn cảnh báo quá hạn; `demo-kyverno.sh` 6/6 và timer tự mở issue #8-11 cho các DENY của demo (đã đóng).
+- Timer cảnh báo để bật thường trực: không kéo lab lên (bỏ `Wants=`), cluster tắt thì chỉ ghi một dòng journal.
