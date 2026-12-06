@@ -1,6 +1,6 @@
 # Slide v5: chỗ lệch với hệ thống sau đêm 06/12
 
-File `onprem/tmp/SecurePipe-C1NE10-Defense-EN-v5.pptx` chưa bị sửa. Sửa tay các chỗ sau.
+Đã áp dụng vào bản v6 (`onprem/tmp/v6/`, script `v5-to-v6.py`); v5 giữ nguyên. Các chỗ đã đổi:
 
 | Slide | Đang ghi | Nên ghi |
 |---|---|---|

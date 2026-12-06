@@ -380,3 +380,4 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
 - Case 3: pod docker.io bị từ chối, pod image đã ký Running (apply bằng quyền serviceaccount headlamp).
 - Case 2 trọn vòng: `python3 onprem/demo/rehearse-case2.py` PASS: django cũ dừng ở quality-gate (196), sửa xanh (197), reviewer1 approve+merge được hook server nhận, main 198 build/ký/deploy, app trả `xanh-la-47`; revert qua MR (199, 200), app trả `1.0`.
 - Slide v5 còn 2 chỗ lệch: `onprem/docs/slide-v5-can-sua.md` (chưa sửa file slide).
+- Slide v6 (từ v5, v5 giữ nguyên): `onprem/tmp/v6/SecurePipe-C1NE10-Defense-EN-v6.pptx`. Tài liệu v1.7 dựng lại: thêm TC-24, bỏ câu finding quá hạn.
