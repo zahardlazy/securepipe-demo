@@ -381,3 +381,4 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
 - Case 2 trọn vòng: `python3 onprem/demo/rehearse-case2.py` PASS: django cũ dừng ở quality-gate (196), sửa xanh (197), reviewer1 approve+merge được hook server nhận, main 198 build/ký/deploy, app trả `xanh-la-47`; revert qua MR (199, 200), app trả `1.0`.
 - Slide v5 còn 2 chỗ lệch: `onprem/docs/slide-v5-can-sua.md` (chưa sửa file slide).
 - Slide v6 (từ v5, v5 giữ nguyên): `onprem/tmp/v6/SecurePipe-C1NE10-Defense-EN-v6.pptx`. Tài liệu v1.7 dựng lại: thêm TC-24, bỏ câu finding quá hạn.
+- Bộ tài liệu v1.7: sửa lỗi trình bày (bảng bìa, trang tràn, bìa biên bản mentor) và vài câu cũ; gộp một PDF 96 trang `onprem/tmp/nop/C1NE.10-SecurePipe-Nguyen Mlo Tay.pdf`. Dựng lại: `merge.py` trong `onprem/tmp/v1.7/`. Mục lục từng tài liệu đối chiếu với trang thật: 0 lệch. PR zahardlazy/securepipe-demo#28 (onprem/shift -> main).
