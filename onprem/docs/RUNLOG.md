@@ -382,3 +382,6 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
 - Slide v5 còn 2 chỗ lệch: `onprem/docs/slide-v5-can-sua.md` (chưa sửa file slide).
 - Slide v6 (từ v5, v5 giữ nguyên): `onprem/tmp/v6/SecurePipe-C1NE10-Defense-EN-v6.pptx`. Tài liệu v1.7 dựng lại: thêm TC-24, bỏ câu finding quá hạn.
 - Bộ tài liệu v1.7: sửa lỗi trình bày (bảng bìa, trang tràn, bìa biên bản mentor) và vài câu cũ; gộp một PDF 96 trang `onprem/tmp/nop/C1NE.10-SecurePipe-Nguyen Mlo Tay.pdf`. Dựng lại: `merge.py` trong `onprem/tmp/v1.7/`. Mục lục từng tài liệu đối chiếu với trang thật: 0 lệch. PR zahardlazy/securepipe-demo#28 (onprem/shift -> main).
+- Lịch sử phiên bản: thêm dòng 1.4 ("Reserved; superseded by 1.5 on the same day") ở cả 9 tài liệu, và dòng 1.1-1.2 ở Reflection. Script: `onprem/scripts/dev/docs/add_rev14.py`. Mục lục đối chiếu lại: 0 lệch; PDF gộp dựng lại 96 trang.
+- Slide v6 slide 6 và 19: thêm chú thích "G1–G6 map to P0–P2 in the Project Plan". P0–P2 nằm ở Project Plan, không phải Proposal. Script: `onprem/scripts/dev/docs/add-goal-map.py`.
+- GitHub repo đã public (kiểm ẩn danh: HTTP 200); gitleaks trên main và onprem/shift: no leaks. Commit có khóa giả của demo CI chỉ nằm trên GitLab lab.
