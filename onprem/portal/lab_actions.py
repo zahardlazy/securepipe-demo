@@ -1,4 +1,4 @@
-"""SecurePipe demo actions behind the portal's Self-service "Cảnh ..." templates.
+"""SecurePipe operations behind the portal's Self-service templates (pipeline, deploy, verify, checks).
 
 Mounted by onprem/multihost/nodes-ui/server.py under /api/demo/ (same token, same
 proxy). Every result is built from a real script run or a real API answer; the
@@ -382,3 +382,127 @@ def handle(method, path, query):
     except Exception as exc:
         return 502, {"error": f"{type(exc).__name__}: {str(exc)[:300]}", "markdown": f"❌ lỗi: {type(exc).__name__}"}
     return None
+
+
+# ---------------------------------------------------------------- real operations on any image
+IMAGE_RE = re.compile(r"^[a-z0-9][a-z0-9./:_@-]{2,250}$")
+COSIGN = str(Path.home() / ".local/bin/cosign")
+
+
+def resolve_image(image):
+    image = (image or "").strip()
+    if not image:
+        d = image_digest()
+        return f"harbor.lab.local/securepipe/app@{d}" if d else None
+    return image if IMAGE_RE.match(image) else None
+
+
+def harbor_digest(image):
+    """Digest of a harbor.lab.local/<project>/<repo>[:tag|@digest] reference, or None."""
+    m = re.match(r"^harbor\.lab\.local/([^/]+)/([^:@]+)(?:[:@](.+))?$", image)
+    if not m:
+        return None, None, None
+    project, repo, ref = m.group(1), m.group(2), m.group(3) or "latest"
+    auth = "Basic " + __import__("base64").b64encode(f"{env_file('HARBOR_USER')}:{env_file('HARBOR_SECRET')}".encode()).decode()
+    try:
+        art = http(f"{HARBOR}/api/v2.0/projects/{project}/repositories/{urllib.parse.quote(repo, safe='')}/artifacts/{ref}",
+                   headers={"Authorization": auth})
+        return project, repo, art["digest"]
+    except Exception:
+        return project, repo, None
+
+
+def verify_image(image):
+    img = resolve_image(image)
+    if not img:
+        return 400, {"markdown": "❌ Tên image không hợp lệ"}
+    project, repo, digest = harbor_digest(img)
+    ref = f"harbor.lab.local/{project}/{repo}@{digest}" if digest else img
+    tok = (SECRETS / "vault-root-token").read_text().strip()
+    kv = http(f"{VAULT}/kv/data/ci/harbor", headers={"X-Vault-Token": tok})["data"]["data"]
+    import base64
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / "config.json").write_text(json.dumps({"auths": {"harbor.lab.local": {"auth": base64.b64encode(
+            f"{kv['robot_user']}:{kv['robot_secret']}".encode()).decode()}}}))
+        env = {**os.environ, "VAULT_ADDR": "https://vault.lab.local", "VAULT_TOKEN": tok, "VAULT_CACERT": CA,
+               "SSL_CERT_FILE": CA, "DOCKER_CONFIG": tmp}
+        pub = Path(tmp) / "cosign.pub"
+        pub.write_text(subprocess.run([COSIGN, "public-key", "--key", "hashivault://cosign"], env=env,
+                                      capture_output=True, text=True, timeout=60).stdout)
+        checks = [("Chữ ký Cosign (khóa trong Vault transit)", [COSIGN, "verify", "--key", "hashivault://cosign", "--insecure-ignore-tlog", ref]),
+                  ("SBOM CycloneDX (attestation đã ký)", [COSIGN, "verify-attestation", "--key", str(pub), "--insecure-ignore-tlog", "--type", "cyclonedx", ref]),
+                  ("Provenance SLSA v1 (attestation đã ký)", [COSIGN, "verify-attestation", "--key", str(pub), "--insecure-ignore-tlog", "--type", "slsaprovenance1", ref]),
+                  ("Kết quả quét lỗ hổng (attestation đã ký)", [COSIGN, "verify-attestation", "--key", str(pub), "--insecure-ignore-tlog", "--type", "https://securepipe.lab/attestations/vuln-summary/v1", ref])]
+        rows, all_ok = [], True
+        for label, argv in checks:
+            r = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=120)
+            ok = r.returncode == 0
+            all_ok &= ok
+            err = "" if ok else clean((r.stderr.strip().splitlines() or [""])[-1])[:150].replace("|", "/")
+            rows.append(f"| {label} | {'✅ hợp lệ' if ok else '❌ không hợp lệ'} | {err} |")
+    md = (f"### {'✅ Image hợp lệ: đã ký và đủ attestation' if all_ok else '🛑 Image KHÔNG hợp lệ'}\n\n`{ref}`\n\n"
+          "| Kiểm tra (cosign) | Kết quả | Chi tiết |\n|---|---|---|\n" + "\n".join(rows))
+    if digest and project == "securepipe" and repo == "app":
+        md += "\n\n" + harbor_md(digest) + "\n\n" + pod_md(digest)
+    return 200, {"ok": all_ok, "markdown": md, "image": ref}
+
+
+def deploy_image(image):
+    img = resolve_image(image)
+    if not img:
+        return 400, {"markdown": "❌ Tên image không hợp lệ"}
+    name = f"try-{int(time.time())}"
+    pod = {"apiVersion": "v1", "kind": "Pod",
+           "metadata": {"name": name, "namespace": "securepipe-app", "labels": {"securepipe.lab/try": "portal"}},
+           "spec": {"containers": [{"name": "app", "image": img}], "restartPolicy": "Never"}}
+    r = subprocess.run([KUBECTL, "apply", "-f", "-"], input=json.dumps(pod), capture_output=True, text=True, timeout=60)
+    if r.returncode != 0:
+        lines = [clean(l) for l in r.stderr.splitlines()]
+        reason = case_reason(lines) or next((l for l in lines if l.strip()), "")[:200]
+        return 200, {"allowed": False, "markdown":
+                     f"### 🛑 BỊ CHẶN khi vào cụm K3s\n\n`{img}`\n\n**Lý do:** {reason}\n\n```\n" + "\n".join(lines[:12]) + "\n```"}
+    state, node, iid = "", "", ""
+    for _ in range(45):
+        q = subprocess.run([KUBECTL, "-n", "securepipe-app", "get", "pod", name, "-o", "json"], capture_output=True, text=True, timeout=20)
+        try:
+            st = json.loads(q.stdout)
+            node = st["spec"].get("nodeName", "")
+            cs = (st["status"].get("containerStatuses") or [{}])[0]
+            iid = cs.get("imageID", "")
+            state = next(iter(cs.get("state", {}) or {"Pending": 1}))
+            if state in ("running", "terminated"):
+                break
+        except Exception:
+            pass
+        time.sleep(2)
+    subprocess.run([KUBECTL, "-n", "securepipe-app", "delete", "pod", name, "--wait=false"], capture_output=True, timeout=30)
+    return 200, {"allowed": True, "markdown":
+                 f"### ✅ ĐƯỢC CHO QUA: Kyverno chấp nhận, pod đã chạy\n\n`{img}`\n\n| Pod | Node | Trạng thái | imageID |\n|---|---|---|---|\n"
+                 f"| {name} | {node} | {state} | `{iid[-80:]}` |\n\nPod thử đã được xóa sau khi kiểm."}
+
+
+def security_overview():
+    return 200, {"markdown": "\n\n---\n\n".join([vault_md(), dojo_md(), policy_md()])}
+
+
+_old_handle = handle
+
+
+def handle(method, path, query, body=None):  # noqa: F811  extends the router above
+    parts = [p for p in path.split("/") if p][2:]
+    data = {}
+    try:
+        data = json.loads(body or b"{}")
+    except Exception:
+        pass
+    try:
+        if method == "POST" and parts == ["verify-image"]:
+            return verify_image(data.get("image", ""))
+        if method == "POST" and parts == ["deploy-image"]:
+            return deploy_image(data.get("image", ""))
+        if method == "GET" and parts == ["overview"]:
+            return security_overview()
+    except Exception as exc:
+        return 502, {"error": f"{type(exc).__name__}: {str(exc)[:300]}", "markdown": f"❌ lỗi: {type(exc).__name__}"}
+    return _old_handle(method, path, query)

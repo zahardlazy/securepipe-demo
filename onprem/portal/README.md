@@ -40,17 +40,17 @@ mở bằng `127.0.0.1` thì CSP chặn script của plugin và các tab không 
 - `catalog/securepipe.yaml`: hệ thống, ứng dụng, pipeline và các dịch vụ. `catalog/add-machine.template.yaml`: 2 template.
 - `catalog/generated/machines.yaml`: do join service ghi, không commit.
 
-## Demo (Self-service → các ô "Cảnh …")
+## Thao tác trong Self-service
 
-Mỗi cảnh demo là một template. Bấm **Create** là trang task của RHDH hiện từng bước theo thời gian thực;
-phía sau, `lab_actions.py` chạy script trong `onprem/demo/` hoặc đọc API thật (GitLab, Harbor, Vault,
-DefectDojo, K3s) rồi trả về bảng markdown. Kịch bản đầy đủ: `onprem/docs/demo-script.md`.
+Mỗi template là một thao tác thật trên lab. Trang task của RHDH hiện từng bước theo thời gian thực;
+phía sau, `lab_actions.py` chạy script trong `onprem/demo/` hoặc gọi GitLab, Harbor, Vault, DefectDojo, K3s
+rồi trả về bảng markdown. Thứ tự dùng khi demo: `onprem/docs/demo-script.md`.
 
-| Template | Chạy gì | Thời gian |
-|---|---|---|
-| Cảnh 1 · Secret bị chặn ngay lúc commit | `demo/demo-gitleaks-precommit.sh` | ~2 s |
-| Cảnh 1b · Secret lọt hook vẫn bị CI chặn | `demo/demo-gitleaks-ci.sh` | ~3' |
-| Cảnh 2–3 · MR: chỉ quét + gate, main được bảo vệ | `demo/demo-mr-flow.sh` | ~4' |
-| Cảnh 4 · Chạy pipeline đầy đủ | pipeline mới trên main, mỗi job một bước | ~6' |
-| Cảnh 5–6 · Bằng chứng | `demo/demo-verify.sh` + Harbor referrers, Vault, DefectDojo, Kyverno | ~10 s |
-| Cảnh 7–8 · ALLOW / DENY | `demo/demo-kyverno.sh` (6 case), mỗi case một bước | ~1' |
+| Template | Làm gì |
+|---|---|
+| Chạy pipeline CI/CD | pipeline mới trên main, mỗi job là một bước, cuối cùng là digest + Harbor + pod |
+| Triển khai image lên K3s | tạo pod với image nhập vào; Kyverno cho qua hoặc chặn; pod thử bị xóa ngay |
+| Xác minh image | cosign verify + verify-attestation (khóa Vault) cho image nhập vào |
+| Kiểm thử chính sách triển khai | `demo/demo-kyverno.sh`, 6 loại image |
+| Tổng quan bảo mật | Vault (khóa, policy, JWT role), DefectDojo, Kyverno |
+| Kiểm tra hook Gitleaks / CI chặn secret / quy trình merge request | `demo/demo-gitleaks-precommit.sh`, `demo-gitleaks-ci.sh`, `demo-mr-flow.sh` |

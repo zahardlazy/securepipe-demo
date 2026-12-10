@@ -2,7 +2,7 @@
 
 **Cả buổi demo chạy trên một trang duy nhất: portal SecurePipe http://localhost:7007**
 (Red Hat Developer Hub). Không gõ lệnh, không đăng nhập GitLab/Harbor/Vault/Headlamp, không mở tab khác.
-Mỗi cảnh là một ô trong **Self-service**: bấm **Choose → Create**. Trang hiện từng bước xanh dần theo
+Mỗi thao tác là một ô trong **Self-service**: bấm **Choose → Create**. Trang hiện từng bước xanh dần theo
 thời gian thực, cuối cùng là bảng kết quả lấy từ hệ thống thật.
 
 ## Trước buổi demo (1 lần, máy 1)
@@ -13,29 +13,32 @@ cd ~/securepipe-demo/onprem && ./up.sh && bash portal/portal.sh up
 
 Mở http://localhost:7007 (phải gõ `localhost`), bấm **Enter**.
 
-## Bảng thời gian (tất cả trong portal)
+## Trình tự trên portal (Self-service)
 
-| # | Bấm ô nào trong Self-service | Thấy gì | Thời gian |
-|---|---|---|---|
-| 0 | **Catalog Graph** (menu trái) | Toàn hệ thống: GitLab, Runner, Vault, Harbor, SonarQube, DefectDojo, K3s, Kyverno, 2 máy | 0.5' |
-| 1 | **Cảnh 1 · Secret bị chặn ngay lúc commit** | Key AWS giả bị Gitleaks chặn, không commit gì | 0.5' |
-| 2 | **Cảnh 2–3 · MR: chỉ quét + gate, main được bảo vệ** | dev1 đẩy thẳng main bị từ chối; pipeline MR chỉ quét, không build/ký | 1' (chạy ~4', bấm trước rồi nói) |
-| 3 | **Cảnh 4 · Chạy pipeline đầy đủ** | 15 job xanh dần: ký commit → gitleaks → semgrep → trivy → sonarqube → gate → DefectDojo → build → SBOM → quét image → **ký bằng khóa Vault** → attest → verify → deploy. Cuối: digest, chữ ký/SBOM/provenance trong Harbor, pod chạy đúng digest | 2' (chạy ~6', bấm đầu buổi) |
-| 4 | **Cảnh 5–6 · Bằng chứng** | cosign verify PASS; Harbor: 4 thứ gắn theo digest; Vault: khóa ecdsa-p256 không xuất được, policy CI đầy đủ, token 15 phút chỉ cho main; DefectDojo; Kyverno | 1.5' |
-| 5 | **Cảnh 7–8 · Triển khai: image đã ký ALLOW, còn lại DENY** | 6 case xanh dần; bảng: đã ký → ✅ ALLOW; không ký, docker.io, CVE critical, thiếu attestation → 🛑 DENY (lý do nguyên văn từ Kyverno); trỏ lại tag → Harbor chặn | 1.5' |
-| 6 | **Catalog → securepipe-demo** | tab **Deployment** (pod trên K3s), **Gitlab** (pipeline vừa chạy), **Scorecard** (SonarQube) | 1' |
-| 7 | **Thêm máy vào lab** (+ Catalog → machine) | Máy 2 trong cụm; dán 1 dòng là thêm được máy mới | 1' |
+| # | Thao tác | Nhập | Kết quả hệ thống trả về | Thời gian |
+|---|---|---|---|---|
+| 0 | **Catalog Graph** (menu trái) | | Toàn hệ thống: GitLab, Runner, Vault, Harbor, SonarQube, DefectDojo, K3s, Kyverno, 2 máy | 0.5' |
+| 1 | **Chạy pipeline CI/CD** (bấm đầu buổi) | | 15 job xanh dần: chữ ký commit → gitleaks → semgrep → trivy → sonarqube → gate → DefectDojo → build → SBOM → quét image → ký bằng khóa Vault → attest → verify → deploy. Cuối: digest, chữ ký/SBOM/provenance trong Harbor, pod chạy đúng digest | ~7' |
+| 2 | **Kiểm tra hook Gitleaks trên máy dev** | | Key AWS giả bị chặn lúc commit | 2 s |
+| 3 | **Kiểm tra quy trình merge request** | | dev1 đẩy main bị từ chối; pipeline MR chỉ quét + gate | ~3' |
+| 4 | **Xác minh image** | để trống (image đang chạy) | ✅ chữ ký, SBOM, provenance, kết quả quét hợp lệ; Harbor và pod cùng digest | 5 s |
+| 5 | **Xác minh image** | `harbor.lab.local/securepipe/task3-unsigned:test` | 🛑 không có chữ ký, không có attestation | 5 s |
+| 6 | **Triển khai image lên K3s** | để trống | ✅ Kyverno cho qua, pod chạy | 15 s |
+| 7 | **Triển khai image lên K3s** | `harbor.lab.local/securepipe/task3-unsigned:test`, rồi `nginx:1.27` | 🛑 bị chặn, lý do nguyên văn từ Kyverno | 5 s |
+| 8 | **Kiểm thử chính sách triển khai** | | 6 loại image (đã ký, chưa ký, đổi tag, docker.io, CVE critical, thiếu attestation) với kết quả từng cái | 1' |
+| 9 | **Tổng quan bảo mật** | | Khóa Vault không xuất được, policy CI, token 15 phút chỉ cho main; DefectDojo; Kyverno Enforce | 5 s |
+| 10 | **Catalog → securepipe-demo** | | Tab Deployment (pod), Gitlab (pipeline vừa chạy), Scorecard (SonarQube) | 1' |
+| 11 | **Thêm máy vào lab** | Windows/Linux | 1 dòng để dán trên máy mới; Catalog → machine có máy 2 | 1' |
 
-Mẹo thời gian: bấm **Cảnh 4** ngay khi mở đầu (pipeline mất ~6 phút), nói cảnh 0–1 trong lúc chờ, rồi quay lại
-trang task của Cảnh 4 (Self-service → **Tasks**) khi nó đang ở bước ký/verify.
+Tùy chọn: **Kiểm tra CI chặn secret lọt hook** (~1'): secret commit với --no-verify vẫn làm job gitleaks đỏ.
 
 ## Câu nói gợi ý
 
-- Cảnh 1: "Secret chưa kịp rời máy đã bị chặn, không cần đợi CI."
-- Cảnh 2–3: "CRITICAL ngoài baseline chặn trước khi có bất kỳ build hay ký nào; main chỉ đổi qua MR có review."
-- Cảnh 4: "Ký bằng khóa nằm trong Vault: CI không giữ khóa nào, token 15 phút, chỉ cấp cho nhánh main."
-- Cảnh 5–6: "Chữ ký, SBOM và provenance gắn đúng vào digest này; pod đang chạy cũng là digest này."
-- Cảnh 7–8: "Ở cổng vào cluster, Kyverno chỉ cho image ký bằng khóa của Vault và đã qua quét; còn lại bị chặn kể cả khi tạo tay."
+- Pipeline: "Ký bằng khóa nằm trong Vault: CI không giữ khóa nào, token 15 phút, chỉ cấp cho nhánh main."
+- Gitleaks: "Secret chưa kịp rời máy đã bị chặn."
+- Merge request: "CRITICAL ngoài baseline chặn trước khi có build hay ký; main chỉ đổi qua MR có review."
+- Xác minh: "Chữ ký, SBOM và provenance gắn đúng vào digest này; pod đang chạy cũng là digest này."
+- Triển khai: "Ở cổng vào cluster, chỉ image ký bằng khóa của Vault và đã qua quét mới chạy được, kể cả khi ai đó tạo tay."
 
 ---
 

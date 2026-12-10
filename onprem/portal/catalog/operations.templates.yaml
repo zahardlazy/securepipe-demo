@@ -1,0 +1,660 @@
+# Operations and security checks as Self-service templates. Each step calls
+# onprem/portal/lab_actions.py through the portal proxy (/api/proxy/securepipe-join/api/demo/...).
+apiVersion: scaffolder.backstage.io/v1beta3
+kind: Template
+metadata:
+  name: run-pipeline
+  title: Chạy pipeline CI/CD
+  description: 'Chạy pipeline của securepipe-demo trên nhánh main: quét, build, SBOM, ký bằng khóa Vault, xác minh, triển khai. Mỗi job hiện thành một bước.'
+  tags:
+  - gitlab
+  - cosign
+  - vault
+spec:
+  owner: group:default/securepipe-team
+  type: pipeline
+  parameters: []
+  steps:
+  - id: pipe
+    name: Khởi chạy pipeline trên main
+    action: http:backstage:request
+    input:
+      method: POST
+      path: /proxy/securepipe-join/api/demo/pipeline
+      headers:
+        X-SecurePipe: '1'
+      timeout: 60000
+  - id: j1
+    name: commit-signature · Kiểm chữ ký commit
+    action: http:backstage:request
+    input:
+      method: GET
+      path: /proxy/securepipe-join/api/demo/pipeline/${{ steps.pipe.output.body.pipeline }}/job/commit-signature
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  - id: j2
+    name: 'gitleaks · Gitleaks: quét secret'
+    action: http:backstage:request
+    input:
+      method: GET
+      path: /proxy/securepipe-join/api/demo/pipeline/${{ steps.pipe.output.body.pipeline }}/job/gitleaks
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  - id: j3
+    name: 'semgrep · Semgrep: SAST'
+    action: http:backstage:request
+    input:
+      method: GET
+      path: /proxy/securepipe-join/api/demo/pipeline/${{ steps.pipe.output.body.pipeline }}/job/semgrep
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  - id: j4
+    name: 'trivy-fs · Trivy: thư viện có CVE'
+    action: http:backstage:request
+    input:
+      method: GET
+      path: /proxy/securepipe-join/api/demo/pipeline/${{ steps.pipe.output.body.pipeline }}/job/trivy-fs
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  - id: j5
+    name: sonarqube · SonarQube
+    action: http:backstage:request
+    input:
+      method: GET
+      path: /proxy/securepipe-join/api/demo/pipeline/${{ steps.pipe.output.body.pipeline }}/job/sonarqube
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  - id: j6
+    name: quality-gate · Quality gate (Critical = chặn)
+    action: http:backstage:request
+    input:
+      method: GET
+      path: /proxy/securepipe-join/api/demo/pipeline/${{ steps.pipe.output.body.pipeline }}/job/quality-gate
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  - id: j7
+    name: defectdojo-upload · Gửi kết quả quét lên DefectDojo
+    action: http:backstage:request
+    input:
+      method: GET
+      path: /proxy/securepipe-join/api/demo/pipeline/${{ steps.pipe.output.body.pipeline }}/job/defectdojo-upload
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  - id: j8
+    name: kaniko-build · Build image, push Harbor
+    action: http:backstage:request
+    input:
+      method: GET
+      path: /proxy/securepipe-join/api/demo/pipeline/${{ steps.pipe.output.body.pipeline }}/job/kaniko-build
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  - id: j9
+    name: sbom-syft · Tạo SBOM CycloneDX
+    action: http:backstage:request
+    input:
+      method: GET
+      path: /proxy/securepipe-join/api/demo/pipeline/${{ steps.pipe.output.body.pipeline }}/job/sbom-syft
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  - id: j10
+    name: trivy-image · Quét image
+    action: http:backstage:request
+    input:
+      method: GET
+      path: /proxy/securepipe-join/api/demo/pipeline/${{ steps.pipe.output.body.pipeline }}/job/trivy-image
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  - id: j11
+    name: cosign-sign · Ký image bằng khóa Vault
+    action: http:backstage:request
+    input:
+      method: GET
+      path: /proxy/securepipe-join/api/demo/pipeline/${{ steps.pipe.output.body.pipeline }}/job/cosign-sign
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  - id: j12
+    name: cosign-attest · Gắn SBOM, provenance, kết quả quét
+    action: http:backstage:request
+    input:
+      method: GET
+      path: /proxy/securepipe-join/api/demo/pipeline/${{ steps.pipe.output.body.pipeline }}/job/cosign-attest
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  - id: j13
+    name: cosign-verify · Xác minh chữ ký và attestation
+    action: http:backstage:request
+    input:
+      method: GET
+      path: /proxy/securepipe-join/api/demo/pipeline/${{ steps.pipe.output.body.pipeline }}/job/cosign-verify
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  - id: j14
+    name: deploy-securepipe · Triển khai lên K3s
+    action: http:backstage:request
+    input:
+      method: GET
+      path: /proxy/securepipe-join/api/demo/pipeline/${{ steps.pipe.output.body.pipeline }}/job/deploy-securepipe
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  - id: j15
+    name: vault-jwt-proof · Kiểm token Vault ngắn hạn
+    action: http:backstage:request
+    input:
+      method: GET
+      path: /proxy/securepipe-join/api/demo/pipeline/${{ steps.pipe.output.body.pipeline }}/job/vault-jwt-proof
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  - id: sum
+    name: Tổng hợp
+    action: http:backstage:request
+    input:
+      method: GET
+      path: /proxy/securepipe-join/api/demo/pipeline/${{ steps.pipe.output.body.pipeline }}/summary
+      headers:
+        X-SecurePipe: '1'
+      timeout: 120000
+  output:
+    text:
+    - title: Kết quả
+      content: 'Pipeline #${{ steps.pipe.output.body.pipeline }}
+
+
+        ${{ steps.sum.output.body.markdown }}'
+    - title: Log từng job
+      content: '${{ steps.j1.output.body.markdown }}
+
+
+        ```
+
+        ${{ steps.j1.output.body.key_lines | join(''\n'') }}
+
+        ```
+
+
+        ${{ steps.j2.output.body.markdown }}
+
+
+        ```
+
+        ${{ steps.j2.output.body.key_lines | join(''\n'') }}
+
+        ```
+
+
+        ${{ steps.j3.output.body.markdown }}
+
+
+        ```
+
+        ${{ steps.j3.output.body.key_lines | join(''\n'') }}
+
+        ```
+
+
+        ${{ steps.j4.output.body.markdown }}
+
+
+        ```
+
+        ${{ steps.j4.output.body.key_lines | join(''\n'') }}
+
+        ```
+
+
+        ${{ steps.j5.output.body.markdown }}
+
+
+        ```
+
+        ${{ steps.j5.output.body.key_lines | join(''\n'') }}
+
+        ```
+
+
+        ${{ steps.j6.output.body.markdown }}
+
+
+        ```
+
+        ${{ steps.j6.output.body.key_lines | join(''\n'') }}
+
+        ```
+
+
+        ${{ steps.j7.output.body.markdown }}
+
+
+        ```
+
+        ${{ steps.j7.output.body.key_lines | join(''\n'') }}
+
+        ```
+
+
+        ${{ steps.j8.output.body.markdown }}
+
+
+        ```
+
+        ${{ steps.j8.output.body.key_lines | join(''\n'') }}
+
+        ```
+
+
+        ${{ steps.j9.output.body.markdown }}
+
+
+        ```
+
+        ${{ steps.j9.output.body.key_lines | join(''\n'') }}
+
+        ```
+
+
+        ${{ steps.j10.output.body.markdown }}
+
+
+        ```
+
+        ${{ steps.j10.output.body.key_lines | join(''\n'') }}
+
+        ```
+
+
+        ${{ steps.j11.output.body.markdown }}
+
+
+        ```
+
+        ${{ steps.j11.output.body.key_lines | join(''\n'') }}
+
+        ```
+
+
+        ${{ steps.j12.output.body.markdown }}
+
+
+        ```
+
+        ${{ steps.j12.output.body.key_lines | join(''\n'') }}
+
+        ```
+
+
+        ${{ steps.j13.output.body.markdown }}
+
+
+        ```
+
+        ${{ steps.j13.output.body.key_lines | join(''\n'') }}
+
+        ```
+
+
+        ${{ steps.j14.output.body.markdown }}
+
+
+        ```
+
+        ${{ steps.j14.output.body.key_lines | join(''\n'') }}
+
+        ```
+
+
+        ${{ steps.j15.output.body.markdown }}
+
+
+        ```
+
+        ${{ steps.j15.output.body.key_lines | join(''\n'') }}
+
+        ```'
+    links:
+    - title: Mở pipeline trong GitLab
+      url: ${{ steps.pipe.output.body.web_url }}
+---
+apiVersion: scaffolder.backstage.io/v1beta3
+kind: Template
+metadata:
+  name: deploy-image
+  title: Triển khai image lên K3s
+  description: Tạo một pod với image bất kỳ trong namespace securepipe-app. Kyverno kiểm chữ ký và attestation theo khóa Vault rồi cho qua hoặc chặn. Pod thử được xóa ngay sau đó.
+  tags:
+  - kyverno
+  - k3s
+spec:
+  owner: group:default/securepipe-team
+  type: deployment
+  parameters:
+  - title: Image
+    properties:
+      image:
+        title: Image
+        type: string
+        default: ''
+        description: 'Để trống = image đang chạy trên K3s. Ví dụ: harbor.lab.local/securepipe/task3-unsigned:test, nginx:1.27, harbor.lab.local/securepipe/app:<tag>'
+  steps:
+  - id: dep
+    name: Gửi pod lên K3s (Kyverno kiểm tra)
+    action: http:backstage:request
+    input:
+      method: POST
+      path: /proxy/securepipe-join/api/demo/deploy-image
+      headers:
+        X-SecurePipe: '1'
+        content-type: application/json
+      timeout: 180000
+      body:
+        image: ${{ parameters.image }}
+  output:
+    text:
+    - title: Kết quả
+      content: ${{ steps.dep.output.body.markdown }}
+    links:
+    - title: Pod của ứng dụng
+      url: /catalog/default/component/securepipe-demo/kubernetes
+---
+apiVersion: scaffolder.backstage.io/v1beta3
+kind: Template
+metadata:
+  name: verify-image
+  title: Xác minh image
+  description: Dùng cosign và khóa công khai của Vault để kiểm chữ ký, SBOM, provenance và kết quả quét gắn với digest của image; kèm những gì Harbor đang lưu cho digest đó.
+  tags:
+  - cosign
+  - harbor
+  - sbom
+spec:
+  owner: group:default/securepipe-team
+  type: supply-chain
+  parameters:
+  - title: Image
+    properties:
+      image:
+        title: Image
+        type: string
+        default: ''
+        description: 'Để trống = image đang chạy trên K3s. Ví dụ: harbor.lab.local/securepipe/task3-unsigned:test, nginx:1.27, harbor.lab.local/securepipe/app:<tag>'
+  steps:
+  - id: v
+    name: cosign verify / verify-attestation
+    action: http:backstage:request
+    input:
+      method: POST
+      path: /proxy/securepipe-join/api/demo/verify-image
+      headers:
+        X-SecurePipe: '1'
+        content-type: application/json
+      timeout: 300000
+      body:
+        image: ${{ parameters.image }}
+  output:
+    text:
+    - title: Kết quả
+      content: ${{ steps.v.output.body.markdown }}
+---
+apiVersion: scaffolder.backstage.io/v1beta3
+kind: Template
+metadata:
+  name: security-overview
+  title: Tổng quan bảo mật
+  description: Khóa ký và quyền của CI trong Vault, lỗ hổng trong DefectDojo, chính sách Kyverno đang áp dụng.
+  tags:
+  - vault
+  - defectdojo
+  - kyverno
+spec:
+  owner: group:default/securepipe-team
+  type: report
+  parameters: []
+  steps:
+  - id: o
+    name: Đọc Vault, DefectDojo, Kyverno
+    action: http:backstage:request
+    input:
+      method: GET
+      path: /proxy/securepipe-join/api/demo/overview
+      headers:
+        X-SecurePipe: '1'
+      timeout: 120000
+  output:
+    text:
+    - title: Kết quả
+      content: ${{ steps.o.output.body.markdown }}
+---
+apiVersion: scaffolder.backstage.io/v1beta3
+kind: Template
+metadata:
+  name: admission-policy-test
+  title: Kiểm thử chính sách triển khai
+  description: 'Bộ kiểm thử hồi quy cho Kyverno và Harbor: 6 loại image được đưa vào cụm thật, ghi lại cái nào được cho qua, cái nào bị chặn và vì sao.'
+  tags:
+  - kyverno
+  - harbor
+spec:
+  owner: group:default/securepipe-team
+  type: security-test
+  parameters: []
+  steps:
+  - id: start
+    name: Bắt đầu bộ kiểm thử
+    action: http:backstage:request
+    input:
+      method: POST
+      path: /proxy/securepipe-join/api/demo/start/kyverno
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  - id: c1
+    name: Image đã ký từ pipeline
+    action: http:backstage:request
+    input:
+      method: GET
+      path: /proxy/securepipe-join/api/demo/wait/${{ steps.start.output.body.job }}?case=1
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  - id: c2
+    name: Image chưa ký, đẩy tay lên Harbor
+    action: http:backstage:request
+    input:
+      method: GET
+      path: /proxy/securepipe-join/api/demo/wait/${{ steps.start.output.body.job }}?case=2
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  - id: c3
+    name: Đổi tag CI sang digest khác
+    action: http:backstage:request
+    input:
+      method: GET
+      path: /proxy/securepipe-join/api/demo/wait/${{ steps.start.output.body.job }}?case=3
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  - id: c4
+    name: Image từ docker.io
+    action: http:backstage:request
+    input:
+      method: GET
+      path: /proxy/securepipe-join/api/demo/wait/${{ steps.start.output.body.job }}?case=4
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  - id: c5
+    name: Image đã ký nhưng còn CVE Critical
+    action: http:backstage:request
+    input:
+      method: GET
+      path: /proxy/securepipe-join/api/demo/wait/${{ steps.start.output.body.job }}?case=5
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  - id: c6
+    name: Image đã ký nhưng thiếu attestation quét
+    action: http:backstage:request
+    input:
+      method: GET
+      path: /proxy/securepipe-join/api/demo/wait/${{ steps.start.output.body.job }}?case=6
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  - id: result
+    name: Tổng hợp
+    action: http:backstage:request
+    input:
+      method: GET
+      path: /proxy/securepipe-join/api/demo/result/${{ steps.start.output.body.job }}
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  output:
+    text:
+    - title: Kết quả
+      content: ${{ steps.result.output.body.markdown }}
+---
+apiVersion: scaffolder.backstage.io/v1beta3
+kind: Template
+metadata:
+  name: check-precommit-gitleaks
+  title: Kiểm tra hook Gitleaks trên máy dev
+  description: Thử commit một AWS key giả sinh ngẫu nhiên. Hook Gitleaks phải chặn commit. Không có gì được commit thật, key không bị in ra.
+  tags:
+  - gitleaks
+spec:
+  owner: group:default/securepipe-team
+  type: security-test
+  parameters: []
+  steps:
+  - id: start
+    name: Thử commit key giả
+    action: http:backstage:request
+    input:
+      method: POST
+      path: /proxy/securepipe-join/api/demo/start/gitleaks-commit
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  - id: result
+    name: Kết quả
+    action: http:backstage:request
+    input:
+      method: GET
+      path: /proxy/securepipe-join/api/demo/result/${{ steps.start.output.body.job }}
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  output:
+    text:
+    - title: Kết quả
+      content: '${{ steps.result.output.body.markdown }}
+
+
+        ```
+
+        ${{ steps.result.output.body.tail }}
+
+        ```'
+---
+apiVersion: scaffolder.backstage.io/v1beta3
+kind: Template
+metadata:
+  name: check-ci-secret
+  title: Kiểm tra CI chặn secret lọt hook
+  description: Commit key giả với --no-verify lên nhánh tạm rồi mở MR. Job gitleaks trong CI phải đỏ và các stage sau bị bỏ qua. Nhánh và MR được dọn ngay sau đó.
+  tags:
+  - gitleaks
+  - gitlab
+spec:
+  owner: group:default/securepipe-team
+  type: security-test
+  parameters: []
+  steps:
+  - id: start
+    name: Đẩy nhánh tạm, chờ pipeline MR
+    action: http:backstage:request
+    input:
+      method: POST
+      path: /proxy/securepipe-join/api/demo/start/gitleaks-ci
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  - id: result
+    name: Kết quả
+    action: http:backstage:request
+    input:
+      method: GET
+      path: /proxy/securepipe-join/api/demo/result/${{ steps.start.output.body.job }}
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  output:
+    text:
+    - title: Kết quả
+      content: '${{ steps.result.output.body.markdown }}
+
+
+        ```
+
+        ${{ steps.result.output.body.tail }}
+
+        ```'
+---
+apiVersion: scaffolder.backstage.io/v1beta3
+kind: Template
+metadata:
+  name: check-mr-workflow
+  title: Kiểm tra quy trình merge request
+  description: 'Dùng tài khoản dev1: đẩy thẳng lên main phải bị từ chối; đẩy nhánh và mở MR thì pipeline chỉ chạy quét và gate, không build, không ký. Nhánh và MR được dọn ngay sau đó.'
+  tags:
+  - gitlab
+  - rbac
+spec:
+  owner: group:default/securepipe-team
+  type: security-test
+  parameters: []
+  steps:
+  - id: start
+    name: Đẩy main, đẩy nhánh, mở MR, chờ pipeline
+    action: http:backstage:request
+    input:
+      method: POST
+      path: /proxy/securepipe-join/api/demo/start/mr-flow
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  - id: result
+    name: Kết quả
+    action: http:backstage:request
+    input:
+      method: GET
+      path: /proxy/securepipe-join/api/demo/result/${{ steps.start.output.body.job }}
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  output:
+    text:
+    - title: Kết quả
+      content: '${{ steps.result.output.body.markdown }}
+
+
+        ```
+
+        ${{ steps.result.output.body.tail }}
+
+        ```'

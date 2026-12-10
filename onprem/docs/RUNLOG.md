@@ -485,3 +485,10 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
   - Scenes 7–8: 6 cases in 60 s. Signed: ALLOW. Unsigned, docker.io, CVE critical, missing scan attestation: DENY, with Kyverno's own message. Tag repoint: blocked by Harbor (immutable).
 - `docs/demo-script.md` now leads with the portal-only run sheet; the old tool-by-tool script is kept as the fallback appendix.
 - Verify: open http://localhost:7007 → Self-service → any "Cảnh …" → Create.
+- Follow-up, same day: the "Cảnh N" scene templates were replaced by real operations (`portal/catalog/operations.templates.yaml`): Chạy pipeline CI/CD, Triển khai image lên K3s (any image, Kyverno decides), Xác minh image (cosign with the Vault key, any image), Kiểm thử chính sách triển khai, Tổng quan bảo mật, and three security checks.
+- Verified through the portal:
+  - deploy with the image field left empty: ALLOW, the pod ran, then was deleted;
+  - deploy `task3-unsigned:test`: blocked ("no matching signatures found");
+  - deploy `nginx:1.27`: blocked by restrict-image-registries;
+  - verify with the image field left empty: 4 checks valid;
+  - verify `task3-unsigned`: 4 checks invalid.

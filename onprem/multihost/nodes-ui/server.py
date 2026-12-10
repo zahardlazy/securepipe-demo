@@ -299,7 +299,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def demo(self, method):
         path, _, query = self.path.partition("?")
-        res = lab_actions.handle(method, path, query)
+        n = min(int(self.headers.get("Content-Length") or 0), 65536)
+        body = self.rfile.read(n) if method == "POST" and n else b""
+        res = lab_actions.handle(method, path, query, body)
         return self.send(*res) if res else self.send(404, {"error": "not found"})
 
     def guard(self):

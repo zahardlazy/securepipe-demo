@@ -71,7 +71,7 @@ catalog:
       rules:
         - allow: [Template]
     - type: file
-      target: /opt/app-root/src/securepipe-catalog/demo.templates.yaml
+      target: /opt/app-root/src/securepipe-catalog/operations.templates.yaml
       rules:
         - allow: [Template]
     - type: file
