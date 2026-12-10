@@ -44,7 +44,9 @@ log() { printf '[node] %s\n' "$*"; }
 die() { printf '[node] ERROR: %s\n' "$*" >&2; exit 1; }
 [ "$(id -u)" = 0 ] || die "run as root"
 has() { ip link show "$1" >/dev/null 2>&1; }
-is_wsl() { grep -qi microsoft /proc/version 2>/dev/null; }
+# /run/WSL exists only inside a real WSL distro, not in a container that merely
+# shares the WSL kernel (the rehearsal containers on machine 1).
+is_wsl() { [ -d /run/WSL ]; }
 
 # Debian/Ubuntu (apt) and Fedora/RHEL/Rocky/Alma (dnf). Package names follow Debian;
 # dnf gets the Fedora equivalents.

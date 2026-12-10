@@ -21,7 +21,7 @@ die() { printf '\033[31m[machine 2] ERROR:\033[0m %s\n' "$*" >&2; exit 1; }
 [ "$(id -u)" = 0 ] || die "run it with sudo (the invite line already does)"
 [ "$(uname -s)" = Linux ] || die "this script is for Linux; Windows uses the PowerShell line"
 [ "$(uname -m)" = x86_64 ] || die "machine 2 must be amd64 (this one is $(uname -m))"
-grep -qi microsoft /proc/version 2>/dev/null && die "this is WSL: paste the Windows line into an Administrator PowerShell instead"
+[ -d /run/WSL ] && die "this is WSL: paste the Windows line into an Administrator PowerShell instead"
 [[ $KEY =~ ^ssh-ed25519\ [A-Za-z0-9+/=]+$ ]] || die "first argument must be machine 1's ssh-ed25519 public key"
 [[ $CODE =~ ^[0-9a-f]{32}$ ]] || die "second argument must be the 32 hex characters of the invite code"
 
