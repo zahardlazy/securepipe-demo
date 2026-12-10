@@ -10,13 +10,12 @@ Mục tiêu: lab không còn bị giới hạn ở một máy.
 
 | Hạng mục | Đã chạy thật | Chưa chạy |
 |---|---|---|
-| Máy 2 | Container Ubuntu 24.04 **làm mới hoàn toàn** (chưa có k3s, chưa có gói nào), trên mạng riêng 172.30.0.0/24, dùng chung kernel với máy 1 | Máy Windows thứ hai thật, WSL `mirrored` trên máy 2 |
-| Kết nối | Nhánh `add-node.sh docker` | Nhánh `add-node.sh ssh` (ghim host key, SSH qua wifi) |
-| Mạng | Đường hầm, VLAN 200, pfSense, MTU 1500 qua hầm | Wifi thật, hotspot |
-| Khởi động lại | Máy 1: `link-server.sh reup` và `securepipe-link.service`. Máy 2: `node.sh up-net` khôi phục `/etc/hosts` và sysctl | Unit systemd `securepipe-node.service` trên máy 2 thật (container thử không có systemd), WSL máy 2 tự tắt khi rảnh |
-| Bảo mật | Token join một lần (đã xóa sau khi join, agent vẫn khởi động lại được), tường lửa đường hầm, chặn dải mạng trùng | Thử tấn công từ máy 2 |
+| Máy 2 | **Máy Windows thứ hai thật** (WSL2 Ubuntu 24.04, `mirrored`, kernel 6.18.58.1, IP wifi 192.168.1.29). Thêm container Ubuntu làm mới hoàn toàn để thử cài từ đầu | Cài từ đầu hoàn toàn trên máy thật (máy thật đã có sẵn k3s từ lần chạy trước) |
+| Kết nối | `add-node.sh ssh` qua wifi thật (ghim host key), `add-node.sh docker` | Hotspot |
+| Mạng | Đường hầm userspace `wireguard-go` trên WSL, VLAN 200, pfSense, MTU 1370 qua wifi, dải wifi trùng Dev 192.168.1.0/24 | Dây mạng |
+| Khởi động lại | Máy 1: `link-server.sh reup` và `securepipe-link.service`. Máy 2: `node.sh up-net` (trên container) | Khởi động lại máy 2 thật, WSL máy 2 tự tắt khi rảnh |
+| Bảo mật | Token join một lần, tường lửa đường hầm, chặn dải mạng trùng | Thử tấn công từ máy 2 |
 
-Mọi con số dưới đây đo trên container thử, không phải trên máy thật.
 
 ## Vai trò từng máy
 
@@ -77,8 +76,8 @@ Mỗi bước ghi rõ **máy / shell / user**. Đường dẫn tính từ thư m
   - RAM trống tối thiểu khoảng 2 GB. `memory=6GB` ở bước 2 để dư chỗ cho pod app.
 - **Mạng:**
   - Hai máy cùng một mạng và gọi được nhau.
-  - Mạng của máy 2 **không được** dùng các dải 192.168.1.0/24, 192.168.10.0/24, 192.168.20.0/24 hay 10.77.0.0/30. `node.sh` dừng nếu trùng.
-  - Router nhà thường phát dải 192.168.1.x. Nếu trùng, đổi dải DHCP của router (ví dụ 192.168.50.x) hoặc dùng hotspot điện thoại.
+  - Mạng của máy 2 **không được** dùng các dải 192.168.10.0/24, 192.168.20.0/24 hay 10.77.0.0/30. `node.sh` dừng nếu trùng.
+  - Router nhà thường phát 192.168.1.x, trùng dải Dev của lab. Trường hợp này được chấp nhận: máy 2 chỉ đưa riêng 192.168.1.50 (máy Dev) qua pfSense, phần còn lại của wifi vẫn đi bình thường. `node.sh` chỉ dừng nếu chính máy 2 hoặc máy 1 có IP 192.168.1.50.
   - Nên đặt IP cố định (DHCP reservation) cho máy 2, vì máy 1 lưu IP này để tự nối lại.
 
 ### Bước 1. Máy 1, bash trong WSL, user lab: tạo khóa SSH
@@ -174,9 +173,59 @@ Lệnh này cần dữ liệu demo của lab:
 - secret `harbor-pull`;
 - các image `task3-unsigned:test` và `app:task3-repoint` trong Harbor.
 
+## Kết quả trên máy 2 thật (2026-12-10, wifi, 192.168.1.29)
+
+Máy 1, user lab: `HOSTKEY=SHA256:crFm… bash multihost/add-node.sh ssh root@192.168.1.29`, rồi `bash multihost/verify-node.sh`. Log nguyên văn:
+
+```
+[add-node   1s] preflight OK; connected to root@192.168.1.29 (tunnel endpoint 192.168.1.29)
+[add-node   2s] bundle copied (node.sh, one-time join token nyrak1, lab CA, registry config)
+[add-node   2s] WireGuard keys exchanged
+[link] tunnel up: 10.77.0.1 <-> 10.77.0.2 (192.168.1.29)
+    [node] this LAN uses 192.168.1.0/24 (the lab's Dev range): routing only 192.168.1.50/32 through pfSense
+    [node] VLAN 200 reachable: 192.168.20.104 -> pfSense 192.168.20.1
+    [node] k3s v1.35.5+k3s1 already present
+    [node] k3s agent started as sp-node-m2 (taint securepipe.lab/machine=m2:NoSchedule)
+[add-node   4s] waiting for sp-node-m2 to be Ready (up to 300 s; the first join downloads k3s, 75 MB)
+NAME         STATUS   ROLES    AGE   VERSION        INTERNAL-IP      EXTERNAL-IP   OS-IMAGE             KERNEL-VERSION                      CONTAINER-RUNTIME
+sp-node-m2   Ready    <none>   4s    v1.35.5+k3s1   192.168.20.104   <none>        Ubuntu 24.04.5 LTS   6.18.58.1-microsoft-standard-WSL2   containerd://2.2.3-k3s1
+[add-node  10s] join token deleted on the server
+[add-node  10s] isolation from machine 2 (baseline first: each denied service answers inside its own zone):
+  baseline 192.168.10.20:8200 listening (from VLAN 100)
+  baseline 192.168.10.10:443 listening (from VLAN 100)
+  baseline 192.168.10.30:8080 listening (from VLAN 100)
+  Harbor          192.168.10.40:443 OPEN
+  Vault           192.168.10.20:8200 BLOCKED
+  GitLab          192.168.10.10:443 BLOCKED
+  SonarQube       192.168.10.30:8080 BLOCKED
+  machine-1-host  10.77.0.1:443 BLOCKED
+  MTU            1370-byte packets to the K3s API across the tunnel: OK
+  isolation and MTU as designed
+[link] securepipe-link.service enabled: the tunnel comes back after a restart
+[add-node  30s] DONE: sp-node-m2 joined VLAN 200 and the cluster. Next: bash multihost/verify-node.sh
+
+node: sp-node-m2 192.168.20.104 Ready=True taints=securepipe.lab/machine
+PASS  signed harbor.lab.local/securepipe/app@…5727bfb1bd06 -> ALLOWED, Running on sp-node-m2
+PASS  image pulled from Harbor 192.168.10.40 through pfSense: Successfully pulled image "harbor.lab.local/securepipe/app@sha256:e2efeca0555215c0c594844e641f527a0ce24de04c8b
+PASS  machine 1 -> pod 10.42.8.3 on machine 2: HTTP OK
+PASS  harbor.lab.local/securepipe/task3-unsigned:test -> DENIED by verify-securepipe-images: no matching signatures
+PASS  harbor.lab.local/securepipe/app:task3-repoint -> DENIED by verify-securepipe-images: no matching signatures
+result: 5 PASS / 0 FAIL
+```
+
+Join mất 30 giây vì máy 2 đã có k3s từ lần thử trước. Kernel trong dòng `sp-node-m2` là của máy 2 (6.18.58.1), khác máy 1 (6.18.54.1).
+
+Ba lỗi chỉ lộ ra trên máy thật, đã sửa trong `node.sh`:
+
+| Lỗi | Nguyên nhân (đã đo) | Sửa |
+|---|---|---|
+| Máy 1 gửi WireGuard, máy 2 nhận 0 byte | WSL `mirrored` chỉ chuyển UDP vào socket do tiến trình Linux mở. Socket WireGuard của kernel không nhận được gì; một socket Python trên cùng cổng 51820 thì nhận được | Trên WSL dùng `wireguard-go` (WireGuard chạy userspace, cùng giao thức, cùng khóa). Linux thường vẫn dùng module kernel |
+| k3s agent treo ở `failed to get CA certs` | Ping tới pfSense được, nhưng gói 1400 byte qua wifi bị mất (1300 qua được): wifi không chuyển gói UDP phân mảnh | Card VLAN 200 của máy 2 đặt MTU 1370, để gói sau khi bọc VXLAN và WireGuard vẫn dưới 1500. `node.sh check` kiểm gói 1370 byte tới API |
+| Dải wifi 192.168.1.0/24 trùng Dev | Router nhà phát 192.168.1.x | Chỉ đi riêng 192.168.1.50/32 qua pfSense |
+
 ## Kết quả đã chạy (2026-12-10, container thử làm mới hoàn toàn)
 
-Lệnh: `bash onprem/multihost/add-node.sh docker sp-m2sim 172.30.0.2`, rồi `verify-node.sh`. Log nguyên văn (đã bỏ dòng cảnh báo `debconf` của apt):
+Chạy trước bản sửa MTU, nên dòng MTU còn kiểm 1500 byte. Lệnh: `bash onprem/multihost/add-node.sh docker sp-m2sim 172.30.0.2`, rồi `verify-node.sh`. Log nguyên văn (đã bỏ dòng cảnh báo `debconf` của apt):
 
 ```
 [add-node   0s] preflight OK; connected to sp-m2sim (tunnel endpoint 172.30.0.2)
@@ -220,7 +269,7 @@ Cách đọc:
 - Thời gian 49 giây gồm khoảng 19 giây cài gói apt và vài giây tải k3s trên mạng của máy 1. Qua wifi thật sẽ chậm hơn, chưa đo.
 
 Các phép thử khác đã chạy:
-- **Mạng trùng:** cho container thử một interface 192.168.1.23/24. `node.sh up` dừng với "a lab address range overlaps…", chưa đổi gì trên máy.
+- **Mạng trùng:** cho container thử một interface 192.168.1.23/24. Bản lúc đó dừng với "a lab address range overlaps…", chưa đổi gì trên máy. Bản hiện tại chấp nhận riêng dải Dev 192.168.1.0/24 (đã chạy trên máy 2 thật); trùng 192.168.10/20.x vẫn dừng theo cùng đoạn mã, nhưng chưa chạy lại.
 - **Token:** sau khi xóa bootstrap token trên server, khởi động lại agent máy 2 thì node vẫn Ready (lease được gia hạn).
 - **Khởi động lại máy 1:** `link-server.sh down`, rồi `reup`, và qua `systemctl restart securepipe-link.service`: máy 2 lại ping được pfSense, node vẫn Ready.
 - **Khởi động lại máy 2:** xóa dòng hosts và hạ sysctl, rồi chạy `node.sh up-net`: cả hai được khôi phục.
@@ -235,10 +284,10 @@ Các phép thử khác đã chạy:
 | `host key of … is X, expected Y` | Sai dấu vân tay, hoặc có máy khác ở IP đó | Lấy lại dấu vân tay trên máy 2. Không chạy tiếp nếu không giải thích được |
 | `pfSense has no rules for machine 2` | Chưa làm bước 3 | Làm bước 3 |
 | `VLAN fabric is down` / `cluster not reachable` | Lab trên máy 1 chưa lên | `systemctl start securepipe-lab securepipe-vlan` (root) |
-| `a lab address range overlaps…` | Mạng máy 2 dùng 192.168.1/10/20.x | Đổi dải router hoặc dùng hotspot |
-| `no answer from 10.77.0.2 over the tunnel` | UDP 51820 bị chặn, sai IP, wifi chặn các máy gọi nhau | Kiểm luật `WG-WSL`. Thử hotspot |
+| `a lab address range overlaps…` | Mạng máy 2 dùng 192.168.10/20.x, hoặc có máy mang IP 192.168.1.50 | Đổi dải router hoặc dùng hotspot |
+| `no answer from 10.77.0.2 over the tunnel` | UDP 51820 bị chặn, sai IP, wifi chặn các máy gọi nhau, hoặc máy 2 còn chạy WireGuard kernel trên WSL | Kiểm luật `WG-WSL`. Máy 2: `ip -d link show sp-wg0` phải có `tun` (wireguard-go). Thử hotspot |
 | `pfSense 192.168.20.1 does not answer on VLAN 200` | Đường hầm lên nhưng VLAN chưa nối, hoặc pfSense tắt | Máy 1: `link-server.sh status`, `systemctl status securepipe-pfsense` |
-| `not Ready after 300 s` | k3s không gọi được API | Máy 2: `journalctl -u securepipe-node -n 50` |
+| `not Ready after 300 s` | k3s không gọi được API. `failed to get CA certs` là lỗi MTU | Máy 2: `journalctl -u securepipe-node -n 50`, `ip link show sp-v200` phải có `mtu 1370` |
 | `isolation or MTU NOT as designed` | Luật pfSense cũ, hoặc wifi làm hỏng gói phân mảnh | Chạy lại bước 3. Thử dây hoặc hotspot |
 
 Khi máy 2 báo lỗi, `add-node.sh` in toàn bộ output của máy 2 dưới dòng `--- machine 2 output ---`.

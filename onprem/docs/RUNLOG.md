@@ -424,3 +424,13 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
   - `verify-node.sh` 5 PASS / 0 FAIL: pull thật qua pfSense, pod giữa hai máy gọi được nhau, DENY đúng policy.
   - Unit test 23 OK.
 - **Chưa làm:** máy 2 thật.
+
+## 2026-12-10 — Machine 2 (real Windows laptop, Wi-Fi) joined and verified
+
+- Ran (machine 1, lab user): `HOSTKEY=SHA256:crFmjRqhK9Qi6ipwtQldr6ZttXubAHBZyVvLVO1G/Vk bash onprem/multihost/add-node.sh ssh root@192.168.1.29`, then `bash onprem/multihost/verify-node.sh`.
+- Result: `sp-node-m2` Ready (kernel 6.18.58.1, machine 2's own WSL); isolation as designed (Harbor OPEN; Vault, GitLab, SonarQube, machine-1 host BLOCKED); verify 5 PASS / 0 FAIL (signed ALLOWED on m2, pulled from Harbor via pfSense, HTTP from machine 1, unsigned and repointed DENIED).
+- Fixes found only on the real machine (onprem/multihost/node.sh):
+  1. WSL mirrored networking does not deliver inbound UDP to the kernel WireGuard socket (machine 2 received 0 B; a Python UDP socket on 51820 did receive). On WSL the node now runs `wireguard-go` (userspace). A socat relay was tried first and dropped.
+  2. Fragmented tunnel packets are lost over Wi-Fi (1400-byte ping to 192.168.20.100 lost, 1300 OK), so k3s hung at `failed to get CA certs`. `sp-v200` now uses MTU 1370; `node.sh check` tests 1370-byte packets to the K3s API.
+  3. Home Wi-Fi 192.168.1.0/24 overlaps the Dev zone: only 192.168.1.50/32 is routed through pfSense; other overlaps still stop.
+- Verify: `kubectl get node sp-node-m2 -o wide`; `bash onprem/multihost/verify-node.sh`. Full log in `onprem/docs/multihost.md`, section "Kết quả trên máy 2 thật".

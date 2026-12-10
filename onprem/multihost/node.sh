@@ -28,6 +28,7 @@ set -euo pipefail
 
 K3S_VERSION=${K3S_VERSION:-v1.35.5+k3s1}
 NODE_IP=192.168.20.104
+NODE_MTU=1370
 GATEWAY=192.168.20.1
 SERVER_API=192.168.20.100
 WG_IF=sp-wg0 WG_LOCAL=10.77.0.2 WG_PEER=10.77.0.1 WG_PORT=51820
@@ -55,6 +56,7 @@ need() {
     command -v python3 >/dev/null || missing+=(python3)
     command -v ping >/dev/null || missing+=(iputils-ping)
     command -v pgrep >/dev/null || missing+=(procps)
+    if is_wsl; then command -v wireguard-go >/dev/null || missing+=(wireguard-go); fi
     command -v update-ca-certificates >/dev/null || missing+=(ca-certificates)
     if [ ${#missing[@]} -gt 0 ]; then
         log "installing ${missing[*]}"
@@ -65,20 +67,31 @@ need() {
     modprobe vxlan 2>/dev/null || true
 }
 
-# The lab address ranges must not already exist on this machine's own LAN
-# (a home router on 192.168.1.0/24 is common). Otherwise the route to pfSense
-# would swallow the WireGuard and SSH traffic to machine 1 and cut the tunnel.
+# The lab address ranges must not already exist on this machine's own LAN,
+# or the routes to pfSense would swallow the WireGuard and SSH traffic to
+# machine 1 and cut the tunnel. One overlap is tolerated: a home router on
+# 192.168.1.0/24, the lab's Dev zone. This machine only needs one Dev address
+# (192.168.1.50, the developer workstation, for ingress replies), so it then
+# routes that single host through pfSense instead of the whole /24 - provided
+# 192.168.1.50 is not this machine and not the machine 1 it talks to.
 preflight_ranges() {
-    python3 - "$LAB_NETS" <<'PY' || die "a lab address range overlaps this machine's network (see above); move this machine to another network or router range"
+    install -d -m 700 "$STATE"
+    local rc=0
+    python3 - "$LAB_NETS" "${SSH_CLIENT%% *}" <<'PY' || rc=$?
 import ipaddress, json, subprocess, sys
 lab = [ipaddress.ip_network(n) for n in sys.argv[1].split()]
-bad = []
+dev, dev_host = ipaddress.ip_network("192.168.1.0/24"), ipaddress.ip_address("192.168.1.50")
+peer = sys.argv[2] if len(sys.argv) > 2 else ""
+bad, devhit, mine = [], [], set()
 for a in json.loads(subprocess.check_output(["ip", "-j", "-4", "addr"])):
     if a["ifname"].startswith("sp-") or a["ifname"] == "lo":
         continue
     for i in a.get("addr_info", []):
+        mine.add(ipaddress.ip_address(i["local"]))
         net = ipaddress.ip_interface(f'{i["local"]}/{i["prefixlen"]}').network
-        bad += [f'{a["ifname"]} {net} overlaps {n}' for n in lab if net.overlaps(n)]
+        for n in lab:
+            if net.overlaps(n):
+                (devhit if n == dev else bad).append(f'{a["ifname"]} {net} overlaps {n}')
 for r in json.loads(subprocess.check_output(["ip", "-j", "-4", "route"])):
     if r.get("dev", "").startswith("sp-") or r["dst"] == "default":
         continue
@@ -86,11 +99,21 @@ for r in json.loads(subprocess.check_output(["ip", "-j", "-4", "route"])):
         net = ipaddress.ip_network(r["dst"], strict=False)
     except ValueError:
         continue
-    bad += [f'route {net} dev {r.get("dev")} overlaps {n}' for n in lab if net.overlaps(n)]
+    for n in lab:
+        if net.overlaps(n):
+            (devhit if n == dev else bad).append(f'route {net} dev {r.get("dev")} overlaps {n}')
+if devhit and (dev_host in mine or (peer and ipaddress.ip_address(peer) == dev_host)):
+    bad.append("192.168.1.50 (the lab's developer workstation) is in use on this LAN")
 for b in sorted(set(bad)):
     print("[node] " + b, file=sys.stderr)
-sys.exit(1 if bad else 0)
+sys.exit(1 if bad else 3 if devhit else 0)
 PY
+    case $rc in
+        0) echo net > "$STATE/dev-route" ;;
+        3) echo host > "$STATE/dev-route"
+           log "this LAN uses 192.168.1.0/24 (the lab's Dev range): routing only 192.168.1.50/32 through pfSense" ;;
+        *) die "a lab address range overlaps this machine's network (see above); use another network or router range (docs/multihost.md, Điều kiện)" ;;
+    esac
 }
 
 key() {
@@ -116,13 +139,35 @@ firewall() {
     iptables -C FORWARD -i "$BR" -o "$BR" -j ACCEPT 2>/dev/null || iptables -I FORWARD 2 -i "$BR" -o "$BR" -j ACCEPT
 }
 
+# WSL "mirrored" networking delivers inbound UDP only to sockets that a Linux
+# process binds; the kernel WireGuard socket never sees it (tested on machine 2:
+# a Python socket on 51820 received machine 1's packets, kernel sp-wg0 none).
+# On WSL the tunnel therefore runs in userspace (wireguard-go): same protocol,
+# same keys, a normal socket on 51820. Bare Linux keeps the kernel module.
+wg_create() {
+    if is_wsl; then
+        # replace a kernel interface left by an earlier version, and the old socat relay
+        if has "$WG_IF" && ! ip -d link show "$WG_IF" | grep -q ' tun '; then ip link del "$WG_IF"; fi
+        if [ -f /etc/systemd/system/securepipe-node-relay.service ]; then
+            systemctl disable -q --now securepipe-node-relay.service 2>/dev/null || true
+            rm -f /etc/systemd/system/securepipe-node-relay.service; systemctl daemon-reload
+        fi
+        has "$WG_IF" || WG_I_PREFER_BUGGY_USERSPACE_TO_POLISHED_KMOD=1 wireguard-go "$WG_IF" >/dev/null 2>&1
+    else
+        has "$WG_IF" || ip link add "$WG_IF" type wireguard
+    fi
+}
+
 fabric() { # <server-pubkey>
-    has "$WG_IF" || ip link add "$WG_IF" type wireguard
+    wg_create
     wg set "$WG_IF" listen-port "$WG_PORT" private-key "$STATE/wg.key" \
         peer "$1" allowed-ips "$WG_PEER/32" persistent-keepalive 15
     ip addr replace "$WG_LOCAL/30" dev "$WG_IF"
-    # Larger than the LAN MTU on purpose: the kernel fragments the outer UDP
-    # packets, so full 1500-byte Ethernet frames cross the tunnel unchanged.
+    # Fragmenting the outer UDP packets does not survive a real Wi-Fi path
+    # (tested: 1400-byte pings to 192.168.20.100 were lost, 1300 passed).
+    # Instead this machine's VLAN 200 address gets MTU $NODE_MTU below, so TCP
+    # negotiates segments whose encapsulation stays under 1500 bytes:
+    # 1370 + 18 (Ethernet + 802.1Q) + 36 (VXLAN/UDP/IP) + 60 (WireGuard) = 1484.
     ip link set "$WG_IF" mtu 1600 up
 
     has "$VX_IF" || ip link add "$VX_IF" type vxlan id 200 local "$WG_LOCAL" remote "$WG_PEER" dstport 4789 dev "$WG_IF"
@@ -142,8 +187,10 @@ fabric() { # <server-pubkey>
     bridge vlan del dev "$PORT" vid 1 2>/dev/null || true
     bridge vlan add dev "$PORT" vid 200 pvid untagged   # access port
     ip addr replace "$NODE_IP/24" dev "$HOST_IF"
-    ip link set "$HOST_IF" up
-    for net in 192.168.1.0/24 192.168.10.0/24; do
+    ip link set "$HOST_IF" mtu "$NODE_MTU" up
+    local dev_net=192.168.1.0/24
+    [ "$(cat "$STATE/dev-route" 2>/dev/null)" = host ] && dev_net=192.168.1.50/32
+    for net in "$dev_net" 192.168.10.0/24; do
         ip route replace "$net" via "$GATEWAY" dev "$HOST_IF"
     done
     firewall
@@ -298,10 +345,10 @@ cmd_check() {
         { [ "$1" = allow ] && [ $r = OPEN ]; } || { [ "$1" = deny ] && [ $r = BLOCKED ]; } || bad=1
         printf '  %-15s %s:%s %s\n' "$2" "$3" "$4" "$r"
     done
-    if ping -c2 -W3 -M do -s 1472 -I "$HOST_IF" "$GATEWAY" >/dev/null 2>&1; then
-        echo "  MTU            1500-byte frames to pfSense across the tunnel: OK"
+    if ping -c2 -W3 -M do -s $((NODE_MTU - 28)) -I "$HOST_IF" "$SERVER_API" >/dev/null 2>&1; then
+        echo "  MTU            $NODE_MTU-byte packets to the K3s API across the tunnel: OK"
     else
-        echo "  MTU            1500-byte frames to pfSense across the tunnel: FAIL"; bad=1
+        echo "  MTU            $NODE_MTU-byte packets to the K3s API across the tunnel: FAIL"; bad=1
     fi
     [ $bad = 0 ] && echo "  isolation and MTU as designed" || { echo "  isolation or MTU NOT as designed"; return 1; }
 }
