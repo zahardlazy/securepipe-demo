@@ -46,6 +46,27 @@ die() { printf '[node] ERROR: %s\n' "$*" >&2; exit 1; }
 has() { ip link show "$1" >/dev/null 2>&1; }
 is_wsl() { grep -qi microsoft /proc/version 2>/dev/null; }
 
+# Debian/Ubuntu (apt) and Fedora/RHEL/Rocky/Alma (dnf). Package names follow Debian;
+# dnf gets the Fedora equivalents.
+pkg_install() {
+    if command -v apt-get >/dev/null; then
+        DEBIAN_FRONTEND=noninteractive apt-get update -qq
+        DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$@" >/dev/null
+    elif command -v dnf >/dev/null; then
+        local p out=()
+        for p in "$@"; do
+            case $p in
+                iproute2) out+=(iproute) ;; iputils-ping) out+=(iputils) ;; procps) out+=(procps-ng) ;;
+                wireguard-go) die "wireguard-go is only needed on WSL" ;;
+                *) out+=("$p") ;;
+            esac
+        done
+        dnf install -y -q "${out[@]}" >/dev/null
+    else
+        die "no apt-get or dnf: install by hand: $*"
+    fi
+}
+
 need() {
     [ "$(uname -m)" = x86_64 ] || die "only amd64 is supported (this machine: $(uname -m))"
     local missing=()
@@ -57,11 +78,10 @@ need() {
     command -v ping >/dev/null || missing+=(iputils-ping)
     command -v pgrep >/dev/null || missing+=(procps)
     if is_wsl; then command -v wireguard-go >/dev/null || missing+=(wireguard-go); fi
-    command -v update-ca-certificates >/dev/null || missing+=(ca-certificates)
+    command -v update-ca-certificates >/dev/null || command -v update-ca-trust >/dev/null || missing+=(ca-certificates)
     if [ ${#missing[@]} -gt 0 ]; then
         log "installing ${missing[*]}"
-        DEBIAN_FRONTEND=noninteractive apt-get update -qq
-        DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${missing[@]}" >/dev/null
+        pkg_install "${missing[@]}"
     fi
     modprobe wireguard 2>/dev/null || true
     modprobe vxlan 2>/dev/null || true
@@ -228,8 +248,13 @@ host_settings() {
 }
 
 trust() { # <bundle>
-    install -m 644 "$1/lab-rootCA.pem" /usr/local/share/ca-certificates/securepipe-lab-rootCA.crt
-    update-ca-certificates >/dev/null 2>&1
+    if command -v update-ca-certificates >/dev/null; then
+        install -m 644 "$1/lab-rootCA.pem" /usr/local/share/ca-certificates/securepipe-lab-rootCA.crt
+        update-ca-certificates >/dev/null 2>&1
+    else
+        install -m 644 "$1/lab-rootCA.pem" /etc/pki/ca-trust/source/anchors/securepipe-lab-rootCA.pem
+        update-ca-trust extract
+    fi
     install -d /etc/ssl/certs
     install -m 644 "$1/lab-rootCA.pem" /etc/ssl/certs/lab-rootCA.pem
     install -d -m 755 /etc/rancher/k3s
@@ -266,7 +291,7 @@ Description=SecurePipe production node (k3s agent on VLAN 200)
 After=network-online.target
 Wants=network-online.target
 [Service]
-ExecStartPre=/usr/bin/bash $STATE/node.sh up-net
+ExecStartPre=/bin/bash $STATE/node.sh up-net
 ExecStart=/usr/local/bin/k3s ${args[*]}
 Restart=always
 RestartSec=5
@@ -281,7 +306,7 @@ EOF
 Description=SecurePipe: routes to the flannel addresses of the server-side nodes
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/bash $STATE/node.sh routes
+ExecStart=/bin/bash $STATE/node.sh routes
 EOF
         cat > /etc/systemd/system/securepipe-node-routes.timer <<'EOF'
 [Unit]

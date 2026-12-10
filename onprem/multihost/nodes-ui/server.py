@@ -52,6 +52,7 @@ class Job:
         self.stage = "invite" if kind == "join" else "verify"
         self.stage_times = {self.stage: self.started}
         self.line = None
+        self.line_linux = None
         self.host = None
         self.error = None
         self.checks = []                # [{"ok": bool, "text": str}]
@@ -100,7 +101,7 @@ class Job:
                 "id": self.id, "kind": self.kind, "state": self.state, "stage": self.stage,
                 "elapsed": round((self.ended or time.time()) - self.started),
                 "stage_times": {k: round(v - self.started) for k, v in self.stage_times.items()},
-                "line": self.line, "host": self.host, "error": self.error,
+                "line": self.line, "line_linux": self.line_linux, "host": self.host, "error": self.error,
                 "checks": list(self.checks), "log": list(self.log),
             }
 
@@ -124,7 +125,8 @@ def join_worker(job):
         return finish(job, out.returncode)
     invite = json.loads(out.stdout)
     job.line = invite["line"]
-    job.add(f"invite ready (join-windows.ps1 pinned at {invite['commit'][:12]}); waiting for the new PC")
+    job.line_linux = invite["line_linux"]
+    job.add(f"invite ready (join scripts pinned at {invite['commit'][:12]}); waiting for the new PC")
     found = {}
 
     def capture(argv):

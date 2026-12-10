@@ -100,6 +100,11 @@ li.active .time::before { content: ""; display: inline-block; width: 6px; height
 .summary.ok { background: var(--ok-bg); color: var(--ok); } .summary.bad { background: var(--bad-bg); color: var(--bad); }
 .summary.wait { background: var(--wait-bg); color: var(--wait); }
 
+.seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: 5px; overflow: hidden; margin: 4px 0 8px; }
+.seg button { border: 0; background: transparent; color: var(--muted); padding: 4px 12px; font-size: 12.5px; cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--line-strong); }
+.seg button[aria-selected="true"] { background: var(--ink); color: var(--surface); }
+.seg + br { display: none; }
 details.log { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
 details.log summary { cursor: pointer; color: var(--muted); font-size: 13px; }
 details.log pre { margin: 8px 0 0; max-height: 300px; overflow: auto; font: 11.5px/1.5 var(--mono); background: var(--code-bg);
@@ -118,7 +123,7 @@ details.log pre i { font-style: normal; color: var(--faint); }
     <div id="nodes"><p class="note">Đang đọc cluster…</p></div>
   </section>
   <section>
-    <h2>Thêm máy Windows</h2>
+    <h2>Thêm máy</h2>
     <div class="panel" id="panel"></div>
   </section>
 </main>
@@ -157,7 +162,7 @@ async function loadNodes() {
 
 // ---- add machine -----------------------------------------------------------------
 const STEPS = [
-  ["invite", "Dán lời mời trên máy mới", "PowerShell, chuột phải → Run as administrator. Dòng này tải script đã ghim checksum, cài WSL và SSH."],
+  ["invite", "Dán lời mời trên máy mới", ""],
   ["found", "Tìm thấy máy trên wifi", "Máy mới chứng minh bằng mã trong lời mời; host key được ghim."],
   ["tunnel", "Đường hầm WireGuard, VLAN 200", "Máy mới vào VLAN 200 sau pfSense."],
   ["joined", "Vào cluster", "k3s agent Ready; token join dùng một lần đã bị xóa."],
@@ -172,7 +177,11 @@ const CHECK_VI = [
   [/unsigned.*DENIED/, "Image chưa ký bị chặn"],
   [/repoint.*DENIED/, "Tag trỏ sang digest khác bị chặn"],
 ];
-let job = null, copied = false, logOpen = false;
+let job = null, copied = false, logOpen = false, os = "win";
+const OS = {
+  win: { label: "Windows 11", how: "Mở PowerShell bằng Run as administrator rồi dán. Script cài WSL, SSH và mở tường lửa." },
+  linux: { label: "Linux", how: "Mở terminal bằng user có sudo rồi dán. Ubuntu, Debian, Fedora, RHEL; x86-64." },
+};
 
 function stepState(key, j) {
   const cur = ORDER.indexOf(j.stage === "done" ? "verify" : j.stage), i = ORDER.indexOf(key);
@@ -186,8 +195,8 @@ function renderPanel() {
   const p = $("#panel");
   logOpen = p.querySelector("details.log")?.open ?? logOpen;
   if (!job || job.state === "idle") {
-    p.innerHTML = `<p>Máy mới chạy một dòng PowerShell. Máy này tự tìm nó trên wifi, nối vào VLAN 200, cho vào cluster và kiểm. Không phải gõ gì thêm.</p>
-      <ul class="req"><li>Windows 11 x64, cùng wifi với máy này</li><li>Quyền Administrator trên máy mới</li><li>Lần đầu cài WSL có thể phải khởi động lại, rồi dán lại cùng dòng</li></ul>
+    p.innerHTML = `<p>Máy mới dán một dòng lệnh. Máy này tự tìm nó trong mạng, nối vào VLAN 200, cho vào cluster và kiểm. Không phải gõ gì thêm ở đây.</p>
+      <ul class="req"><li>Windows 11 hoặc Linux (Ubuntu, Debian, Fedora, RHEL), x86-64</li><li>Cùng mạng với máy này; quyền Administrator hoặc sudo</li><li>Windows chưa có WSL có thể phải khởi động lại một lần, rồi dán lại cùng dòng</li></ul>
       <div class="actions"><button class="btn primary" id="go">Tạo lời mời</button><button class="btn quiet" id="verify">Kiểm lại máy 2</button></div>`;
     $("#go").onclick = () => post("/api/join").then((j) => { job = j; copied = false; renderPanel(); });
     $("#verify").onclick = () => post("/api/verify").then((j) => { job = j; renderPanel(); });
@@ -207,8 +216,12 @@ function renderPanel() {
     const idx = isJoin ? ORDER.indexOf(key) + 1 : "";
     const mark = st === "done" ? "✓" : st === "failed" ? "✕" : idx;
     let body = `<div class="sub">${key === "found" && j.host ? `Máy mới: <span class="mono">${esc(j.host)}</span>` : sub}</div>`;
-    if (key === "invite" && j.line && st !== "done")
-      body += `<div class="code"><pre id="line">${esc(j.line)}</pre><div class="bar"><span>Dán nguyên dòng, một lần.</span><button class="btn" id="copy">${copied ? "Đã chép" : "Chép"}</button></div></div>`;
+    if (key === "invite" && j.line && st !== "done") {
+      const text = os === "win" ? j.line : j.line_linux;
+      body = `<div class="sub"><div class="seg" role="tablist">${Object.entries(OS).map(([k, o]) =>
+        `<button role="tab" aria-selected="${k === os}" data-os="${k}">${o.label}</button>`).join("")}</div>${OS[os].how}</div>
+        <div class="code"><pre id="line">${esc(text)}</pre><div class="bar"><span>Dán nguyên dòng, một lần. Script được ghim theo checksum.</span><button class="btn" id="copy">${copied ? "Đã chép" : "Chép"}</button></div></div>`;
+    }
     if (key === "verify" && j.checks.length)
       body += `<ul class="checks">${j.checks.map((c) => {
         const vi = (CHECK_VI.find(([rx]) => rx.test(c.text)) || [0, c.text])[1];
@@ -221,7 +234,8 @@ function renderPanel() {
     <div class="actions">${j.state === "running" ? '<button class="btn" id="cancel">Hủy</button>' : '<button class="btn primary" id="again">Xong</button>'}</div>
     <details class="log"${logOpen ? " open" : ""}><summary>Log đầy đủ (${j.log.length} dòng)</summary><pre id="logpre">${log}</pre></details>`;
   const pre = $("#logpre"); if (pre) pre.scrollTop = pre.scrollHeight;
-  $("#copy") && ($("#copy").onclick = () => navigator.clipboard.writeText(j.line).then(() => { copied = true; renderPanel(); }));
+  $("#copy") && ($("#copy").onclick = () => navigator.clipboard.writeText(os === "win" ? j.line : j.line_linux).then(() => { copied = true; renderPanel(); }));
+  document.querySelectorAll(".seg button").forEach((b) => b.onclick = () => { os = b.dataset.os; copied = false; renderPanel(); });
   $("#cancel") && ($("#cancel").onclick = () => post("/api/cancel").then((x) => { job = x; renderPanel(); }));
   $("#again") && ($("#again").onclick = () => { job = null; renderPanel(); loadNodes(); });
 }
