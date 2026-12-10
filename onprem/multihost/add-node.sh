@@ -34,7 +34,7 @@ case "$mode" in
     ssh)
         [ -n "$target" ] || die "usage: HOSTKEY=SHA256:... $0 ssh root@<machine-2-ip>"
         host=${target#*@}; endpoint=${ENDPOINT:-$host}
-        [ -s "$HOME/.ssh/securepipe_node2" ] || die "SSH key ~/.ssh/securepipe_node2 missing: ssh-keygen -t ed25519 -N '' -f ~/.ssh/securepipe_node2"
+        [ -s "$HOME/.ssh/securepipe_node2" ] || die "SSH key ~/.ssh/securepipe_node2 missing: run multihost/invite.sh first"
         if ! ssh-keygen -F "$host" -f "$KNOWN" >/dev/null 2>&1; then
             [ -n "${HOSTKEY:-}" ] || die "machine 2's host key is not pinned yet. On machine 2 run: sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub ; then rerun with HOSTKEY=SHA256:..."
             scanned=$(ssh-keyscan -T 10 -t ed25519 "$host" 2>/dev/null) || true
@@ -62,8 +62,12 @@ esac
 "$KUBECTL" get node "$SERVER" >/dev/null 2>&1 || die "cluster not reachable (kubectl $KUBECTL, node $SERVER) - is the lab up?"
 for f in "$HOME/lab-certs/lab-rootCA.pem" "$HOME/secrets/registries.yaml"; do [ -s "$f" ] || die "missing $f"; done
 [ "$(asroot sh -c 'ip link show sp-br-trunk >/dev/null 2>&1 && echo up')" = up ] || die "VLAN fabric is down (securepipe-pfsense / securepipe-vlan)"
-[ "$(asroot sh -c 'grep -c "machine 2" /var/lib/securepipe-pfsense/config.xml 2>/dev/null || true')" -ge 2 ] \
-    || die "pfSense has no rules for machine 2 yet: run pfsense/apply-config.sh first (as root)"
+pf_rules() { asroot sh -c 'grep -c "machine 2" /var/lib/securepipe-pfsense/config.xml 2>/dev/null || true'; }
+if [ "$(pf_rules)" -lt 2 ]; then
+    log "pfSense has no rules for machine 2 yet: loading them (pfsense/apply-config.sh)"
+    asroot bash "$HERE/../pfsense/apply-config.sh" | sed 's/^/    /'
+    [ "$(pf_rules)" -ge 2 ] || die "pfSense rules for machine 2 did not load (see output above)"
+fi
 remote true || die "cannot reach $target"
 log "preflight OK; connected to $target (tunnel endpoint $endpoint)"
 

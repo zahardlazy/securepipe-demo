@@ -80,65 +80,50 @@ Mỗi bước ghi rõ **máy / shell / user**. Đường dẫn tính từ thư m
   - Router nhà thường phát 192.168.1.x, trùng dải Dev của lab. Trường hợp này được chấp nhận: máy 2 chỉ đưa riêng 192.168.1.50 (máy Dev) qua pfSense, phần còn lại của wifi vẫn đi bình thường. `node.sh` chỉ dừng nếu chính máy 2 hoặc máy 1 có IP 192.168.1.50.
   - Nên đặt IP cố định (DHCP reservation) cho máy 2, vì máy 1 lưu IP này để tự nối lại.
 
-### Bước 1. Máy 1, bash trong WSL, user lab: tạo khóa SSH
+### Tóm tắt: 3 lần dán
+
+| # | Máy | Ở đâu | Dán gì |
+|---|---|---|---|
+| 1 | Máy 1 | Ubuntu (WSL), user lab | `bash ~/securepipe-demo/onprem/multihost/invite.sh` |
+| 2 | Máy 2 | PowerShell **Run as administrator** | Dòng mà bước 1 in ra |
+| 3 | Máy 1 | Ubuntu (WSL), user lab | Dòng mà bước 2 in ra (máy 2 đã chép sẵn vào clipboard) |
+
+Không phải sửa file, gõ IP hay mở cổng bằng tay. Mỗi bước dán lại bao nhiêu lần cũng được: việc đã làm rồi thì bỏ qua.
+
+### Bước 1. Máy 1: tạo lời mời
 
 ```bash
-[ -f ~/.ssh/securepipe_node2 ] || ssh-keygen -t ed25519 -N '' -f ~/.ssh/securepipe_node2
-cat ~/.ssh/securepipe_node2.pub
+bash ~/securepipe-demo/onprem/multihost/invite.sh
 ```
 
-### Bước 2. Máy 2 (khoảng 10–15 phút, chưa đo trên máy thật)
+Lệnh này tạo khóa SSH `~/.ssh/securepipe_node2` nếu chưa có, rồi in **một dòng PowerShell**. Dòng đó:
+- tải `onprem/multihost/join-windows.ps1` từ GitHub, ghim theo commit;
+- từ chối chạy nếu SHA-256 khác bản trên máy 1;
+- truyền khóa công khai SSH của máy 1 (không có bí mật nào trong dòng này).
 
-1. PowerShell (Run as Administrator):
-   ```powershell
-   wsl --install -d Ubuntu-24.04
-   ```
-   Khởi động lại Windows nếu được hỏi, rồi mở Ubuntu để tạo user.
-2. Tạo `C:\Users\<user>\.wslconfig` với nội dung dưới, rồi chạy `wsl --shutdown` và mở lại Ubuntu:
-   ```
-   [wsl2]
-   networkingMode=mirrored
-   memory=6GB
-   ```
-   `mirrored` giúp WSL nhận gói đến cổng của Windows.
-3. Mở cổng cho WSL. GUID `40E0AC32-…` là mã cố định của WSL trong Hyper-V firewall:
-   ```powershell
-   New-NetFirewallHyperVRule -Name SSH-WSL -DisplayName "SSH WSL" -Direction Inbound -VMCreatorId '{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}' -Protocol TCP -LocalPorts 22
-   ```
-   ```powershell
-   New-NetFirewallHyperVRule -Name WG-WSL -DisplayName "WireGuard WSL" -Direction Inbound -VMCreatorId '{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}' -Protocol UDP -LocalPorts 51820
-   ```
-   Nếu Windows đã bật OpenSSH Server (dịch vụ `sshd`) thì cổng 22 bị chiếm. Tắt dịch vụ đó trước.
-4. Trong Ubuntu của máy 2, cài SSH:
-   ```bash
-   sudo apt update && sudo apt install -y openssh-server && sudo systemctl enable --now ssh
-   ```
-   Thêm khóa của máy 1 vào tài khoản root. Dán nội dung đã in ở bước 1 vào chỗ `<…>`:
-   ```bash
-   sudo mkdir -p /root/.ssh && echo '<nội dung ~/.ssh/securepipe_node2.pub của máy 1>' | sudo tee -a /root/.ssh/authorized_keys
-   ```
-   Lấy dấu vân tay host key để ghim ở bước 4:
-   ```bash
-   sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
-   ```
-5. Lấy IP của máy 2: chạy `ipconfig` trên Windows, xem dòng IPv4 của card wifi. Đây là `<IP máy 2>`.
+### Bước 2. Máy 2: dán dòng đó vào PowerShell (Run as administrator)
 
-Nếu máy 2 là Linux thật: bỏ bước 1–3, mở ufw cho 22/tcp và 51820/udp, rồi làm bước 4–5.
+`join-windows.ps1` làm lần lượt:
+1. Cài WSL và Ubuntu-24.04 nếu chưa có (chỉ dùng root, không phải tạo user). Lần cài WSL đầu tiên có thể đòi khởi động lại: khởi động lại rồi dán lại đúng dòng cũ.
+2. Đặt `networkingMode=mirrored` trong `%USERPROFILE%\.wslconfig`. Các dòng khác giữ nguyên; `memory=6GB` chỉ thêm khi chưa đặt.
+3. Mở tường lửa cho WSL: TCP 22 và UDP 51820 (luật Hyper-V), UDP 51820 cho mọi loại mạng (wifi nhà hay bị đặt là Public).
+4. Tắt OpenSSH Server của Windows nếu đang chạy, để cổng 22 vào Ubuntu.
+5. Trong Ubuntu: bật systemd, cài `openssh-server`, thêm khóa của máy 1 cho root.
+6. Tạo scheduled task `SecurePipe node keepalive`: giữ Ubuntu chạy sau mỗi lần đăng nhập. Không cần để cửa sổ Ubuntu mở.
+7. Kiểm Ubuntu thấy đúng IP wifi (mirrored đã có hiệu lực), rồi in và chép vào clipboard dòng cho máy 1:
+   ```
+   cd ~/securepipe-demo/onprem && HOSTKEY=SHA256:… bash multihost/add-node.sh ssh root@<IP> && bash multihost/verify-node.sh
+   ```
 
-### Bước 3. Máy 1, bash trong WSL: nạp luật pfSense (một lần, hoặc khi topology đổi)
+Nếu máy 2 là Linux thật: mở ufw cho 22/tcp và 51820/udp, cài `openssh-server`, thêm nội dung `~/.ssh/securepipe_node2.pub` của máy 1 vào `/root/.ssh/authorized_keys`, rồi dùng dòng ở bước 3 với IP và dấu vân tay của `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`.
 
+### Bước 3. Máy 1: dán dòng máy 2 vừa in
+
+`add-node.sh` nối máy 2 vào cluster, rồi `verify-node.sh` kiểm. Kết quả phải là `5 PASS / 0 FAIL`.
+
+Luật pfSense cho máy 2 được nạp tự động nếu chưa có (`pfsense/apply-config.sh`). Muốn xem trước thay đổi:
 ```bash
 wsl.exe -d Ubuntu-24.04 -u root -- bash ~/securepipe-demo/onprem/pfsense/apply-config.sh --dry-run
-```
-```bash
-wsl.exe -d Ubuntu-24.04 -u root -- bash ~/securepipe-demo/onprem/pfsense/apply-config.sh
-```
-Bản `--dry-run` phải liệt kê 3 luật mới cho machine 2. Nếu thiếu bước này, `add-node.sh` dừng ngay ở phần kiểm điều kiện.
-
-### Bước 4. Máy 1, bash trong WSL, user lab: thêm máy 2
-
-```bash
-cd ~/securepipe-demo && HOSTKEY=SHA256:<dấu vân tay ở bước 2.4> bash onprem/multihost/add-node.sh ssh root@<IP máy 2>
 ```
 
 `HOSTKEY` chỉ cần ở lần đầu. Sau đó host key được ghim trong `~/.ssh/securepipe_known_hosts`. Tùy chọn khác:
@@ -161,7 +146,7 @@ Lệnh này làm và thay đổi những thứ sau:
 
 Thư mục tạm `/root/securepipe-node` trên máy 2 luôn bị xóa khi lệnh kết thúc, kể cả khi lỗi.
 
-### Bước 5. Máy 1: kiểm tra
+### Kiểm tra lại bất cứ lúc nào (máy 1)
 
 ```bash
 cd ~/securepipe-demo && bash onprem/multihost/verify-node.sh
@@ -279,16 +264,20 @@ Các phép thử khác đã chạy:
 
 | Thông báo | Nguyên nhân thường gặp | Cách xử lý |
 |---|---|---|
-| `host key is not pinned yet` | Lần đầu chạy | Làm bước 2.4 rồi chạy lại với `HOSTKEY=` |
-| `no SSH answer from …:22` | sshd chưa chạy, thiếu luật firewall cổng 22, sai IP | Kiểm bước 2.3–2.5. Trên máy 2: `systemctl status ssh` |
+| `[machine 2] ERROR: open PowerShell with "Run as administrator"` | PowerShell thường | Mở lại PowerShell bằng Run as administrator |
+| `Restart Windows, … paste the same line again` | WSL vừa được cài lần đầu | Khởi động lại máy 2, dán lại dòng cũ |
+| `checksum mismatch: not running` | File tải về khác bản đã ghim | Chạy lại `invite.sh` trên máy 1 để lấy dòng mới |
+| `mirrored networking is not active` | Windows cũ hơn 11 22H2 | Cập nhật Windows hoặc dùng máy 2 Linux |
+| `host key is not pinned yet` | Chạy `add-node.sh` không qua dòng của máy 2 | Dùng đúng dòng máy 2 in ra ở bước 2 (có sẵn `HOSTKEY=`) |
+| `no SSH answer from …:22` | Máy 2 chưa chạy bước 2, sai IP, Windows tắt hoặc ngủ | Dán lại dòng bước 2 trên máy 2 (dán lại không hại gì) |
 | `host key of … is X, expected Y` | Sai dấu vân tay, hoặc có máy khác ở IP đó | Lấy lại dấu vân tay trên máy 2. Không chạy tiếp nếu không giải thích được |
-| `pfSense has no rules for machine 2` | Chưa làm bước 3 | Làm bước 3 |
+| `pfSense rules for machine 2 did not load` | pfSense VM tắt hoặc console bận | `systemctl status securepipe-pfsense`, rồi chạy lại bước 3 |
 | `VLAN fabric is down` / `cluster not reachable` | Lab trên máy 1 chưa lên | `systemctl start securepipe-lab securepipe-vlan` (root) |
 | `a lab address range overlaps…` | Mạng máy 2 dùng 192.168.10/20.x, hoặc có máy mang IP 192.168.1.50 | Đổi dải router hoặc dùng hotspot |
 | `no answer from 10.77.0.2 over the tunnel` | UDP 51820 bị chặn, sai IP, wifi chặn các máy gọi nhau, hoặc máy 2 còn chạy WireGuard kernel trên WSL | Kiểm luật `WG-WSL`. Máy 2: `ip -d link show sp-wg0` phải có `tun` (wireguard-go). Thử hotspot |
 | `pfSense 192.168.20.1 does not answer on VLAN 200` | Đường hầm lên nhưng VLAN chưa nối, hoặc pfSense tắt | Máy 1: `link-server.sh status`, `systemctl status securepipe-pfsense` |
 | `not Ready after 300 s` | k3s không gọi được API. `failed to get CA certs` là lỗi MTU | Máy 2: `journalctl -u securepipe-node -n 50`, `ip link show sp-v200` phải có `mtu 1370` |
-| `isolation or MTU NOT as designed` | Luật pfSense cũ, hoặc wifi làm hỏng gói phân mảnh | Chạy lại bước 3. Thử dây hoặc hotspot |
+| `isolation or MTU NOT as designed` | Luật pfSense cũ, hoặc wifi làm hỏng gói | `apply-config.sh` (root) rồi chạy lại bước 3. Thử dây hoặc hotspot |
 
 Khi máy 2 báo lỗi, `add-node.sh` in toàn bộ output của máy 2 dưới dòng `--- machine 2 output ---`.
 
