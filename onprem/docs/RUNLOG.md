@@ -403,3 +403,24 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
   - containerd báo "too many open files": `node.sh` đặt `fs.inotify.max_user_instances=1024`. Trên máy 1 đã đặt runtime bằng `sysctl -w`, mất khi WSL khởi động lại.
   - Route tới địa chỉ flannel (172.18.x) phải đọc node bằng `k3scontroller.kubeconfig`, vì kubelet chỉ đọc được node của chính nó.
 - Chưa làm: máy 2 thật (đang chờ IP và SSH). Lúc đó chỉ cần `add-node.sh ssh root@<IP>` rồi `verify-node.sh`.
+
+## 2026-12-10 Review EGM cho 2 máy và sửa
+
+- **Review:** plugin Elephant-Goldfish Model chạy trong một phiên riêng, các reviewer không đọc hội thoại lúc làm. Kết quả: 3 Blocker, 11 Major. Báo cáo gốc nằm trong `docs/egm/`.
+- **Tình trạng:** đã sửa hết. Từng mục và bằng chứng nằm trong `docs/egm/RESOLUTION.md`.
+- **Bảo mật:**
+  - Bỏ token server; dùng bootstrap token một lần và xóa ngay sau khi join. Đã thử: agent vẫn khởi động lại được khi không còn token.
+  - Tường lửa đường hầm: chain `SP-WG-IN` và `raw PREROUTING`, đặt ở cả hai đầu. Trước khi sửa, `10.77.0.1:443` của máy 1 gọi được từ máy 2; giờ BLOCKED.
+  - Ghim host key SSH.
+- **Độ bền:**
+  - Kiểm dải mạng trùng trước khi cài.
+  - Gắn taint cho node máy 2.
+  - `up-net` khôi phục `/etc/hosts` và sysctl.
+  - Đặt `generateHosts=false` trên WSL.
+  - Thêm `securepipe-link.service` trên máy 1. Unit đã thử, rồi disable lại vì peer hiện chỉ là container thử.
+- **Lỗi mới tìm ra nhờ thử trên máy trống:** `ping` không có sẵn trên Ubuntu tối giản, nên `node.sh` giờ tự cài `iputils-ping`.
+- **Kiểm lại trên container máy 2 tạo mới hoàn toàn:**
+  - `add-node.sh` xong trong 49 giây, kiểm cách ly có đối chứng.
+  - `verify-node.sh` 5 PASS / 0 FAIL: pull thật qua pfSense, pod giữa hai máy gọi được nhau, DENY đúng policy.
+  - Unit test 23 OK.
+- **Chưa làm:** máy 2 thật.

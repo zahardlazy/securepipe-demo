@@ -1,25 +1,28 @@
 #!/usr/bin/env bash
 # onprem/multihost/node.sh - turn a second machine into a SecurePipe production node.
 #
-# Runs as root ON THE NODE (machine 2: Ubuntu, bare metal or WSL2). It does not
-# need Docker. What it builds:
+# Runs as root ON THE NODE (machine 2: Ubuntu, bare metal or WSL2, amd64). It
+# does not need Docker. add-node.sh on machine 1 copies it over and calls it;
+# running it by hand is only needed for status, check and down.
 #
-#   sp-wg0      WireGuard tunnel to the server machine (10.77.0.2 <-> 10.77.0.1).
-#               The server dials in, so only UDP 51820 has to reach this machine.
-#   sp-vx200    VXLAN over the tunnel: the far end is a port of the server's
-#               802.1Q switch (sp-br-trunk), carrying VLAN 200 tagged.
-#   sp-br-trunk a vlan_filtering bridge = this machine's switch. Only VLAN 200
-#               exists here: the production zone, nothing else.
-#   sp-v200     this machine's access port on VLAN 200, 192.168.20.104. Traffic
-#               to the other zones goes through pfSense (192.168.20.1) exactly
-#               as for the nodes on the server machine.
-#   k3s agent   joins the cluster at 192.168.20.100:6443 with node-ip
-#               192.168.20.104, so Kyverno admission applies to it unchanged.
+#   sp-wg0      WireGuard tunnel to machine 1 (10.77.0.2 <-> 10.77.0.1). Machine 1
+#               dials in, so only UDP 51820 has to reach this machine.
+#   sp-vx200    VXLAN inside the tunnel: the far end is a port of machine 1's
+#               802.1Q switch (sp-br-trunk), carrying VLAN 200 tagged only.
+#   sp-br-trunk vlan_filtering bridge = this machine's switch; VLAN 200 only.
+#   sp-v200     this machine's access port on VLAN 200, 192.168.20.104. Leaving
+#               VLAN 200 (to 192.168.1.0/24, 192.168.10.0/24) goes through pfSense
+#               192.168.20.1. Other traffic (internet, SSH) keeps using the LAN.
+#   firewall    the tunnel carries VXLAN and nothing else: no host access to
+#               machine 1 over sp-wg0, VXLAN accepted only from inside the tunnel.
+#   k3s agent   node sp-node-m2 (topology.py name: k3s-worker-m2), node-ip
+#               192.168.20.104, tainted so only workloads that ask for machine 2
+#               land here (keeps Kyverno and other system pods on machine 1).
 #
-#   node.sh pubkey                      print this node's WireGuard public key
-#   node.sh up SERVER_PUBKEY BUNDLE_DIR install and start (bundle: token, CA, registries.yaml)
-#   node.sh routes                      refresh routes to the other nodes' flannel addresses
-#   node.sh check                       zone isolation as seen from this machine
+#   node.sh pubkey                       print this node's WireGuard public key
+#   node.sh up SERVER_PUBKEY BUNDLE_DIR  install and start (bundle: token, CA, registries.yaml)
+#   node.sh routes                       refresh routes to the other nodes' flannel addresses
+#   node.sh check                        isolation and MTU as seen from this machine
 #   node.sh status | down
 set -euo pipefail
 
@@ -29,8 +32,10 @@ GATEWAY=192.168.20.1
 SERVER_API=192.168.20.100
 WG_IF=sp-wg0 WG_LOCAL=10.77.0.2 WG_PEER=10.77.0.1 WG_PORT=51820
 VX_IF=sp-vx200 BR=sp-br-trunk PORT=sp-t-node HOST_IF=sp-v200
+LAB_NETS="192.168.1.0/24 192.168.10.0/24 192.168.20.0/24 10.77.0.0/30"
 STATE=/var/lib/securepipe-node
 NODE_NAME=${NODE_NAME:-sp-node-m2}
+TAINT=securepipe.lab/machine=m2:NoSchedule
 # server-side node name -> its VLAN 200 address (onprem/vlan-lab/topology.py)
 PEERS="k3d-securepipe-server-0:192.168.20.100 k3d-securepipe-agent-1-0:192.168.20.101 k3d-securepipe-agent-2-0:192.168.20.102 k3d-securepipe-agent-3-0:192.168.20.103"
 
@@ -38,12 +43,18 @@ log() { printf '[node] %s\n' "$*"; }
 die() { printf '[node] ERROR: %s\n' "$*" >&2; exit 1; }
 [ "$(id -u)" = 0 ] || die "run as root"
 has() { ip link show "$1" >/dev/null 2>&1; }
+is_wsl() { grep -qi microsoft /proc/version 2>/dev/null; }
 
 need() {
+    [ "$(uname -m)" = x86_64 ] || die "only amd64 is supported (this machine: $(uname -m))"
     local missing=()
     command -v wg >/dev/null || missing+=(wireguard-tools)
     command -v bridge >/dev/null || missing+=(iproute2)
     command -v curl >/dev/null || missing+=(curl)
+    command -v iptables >/dev/null || missing+=(iptables)
+    command -v python3 >/dev/null || missing+=(python3)
+    command -v ping >/dev/null || missing+=(iputils-ping)
+    command -v pgrep >/dev/null || missing+=(procps)
     command -v update-ca-certificates >/dev/null || missing+=(ca-certificates)
     if [ ${#missing[@]} -gt 0 ]; then
         log "installing ${missing[*]}"
@@ -52,14 +63,57 @@ need() {
     fi
     modprobe wireguard 2>/dev/null || true
     modprobe vxlan 2>/dev/null || true
-    # containerd's CRI plugin fails with "too many open files" at the default 128
-    sysctl -qw fs.inotify.max_user_instances=1024 fs.inotify.max_user_watches=1048576 || true
+}
+
+# The lab address ranges must not already exist on this machine's own LAN
+# (a home router on 192.168.1.0/24 is common). Otherwise the route to pfSense
+# would swallow the WireGuard and SSH traffic to machine 1 and cut the tunnel.
+preflight_ranges() {
+    python3 - "$LAB_NETS" <<'PY' || die "a lab address range overlaps this machine's network (see above); move this machine to another network or router range"
+import ipaddress, json, subprocess, sys
+lab = [ipaddress.ip_network(n) for n in sys.argv[1].split()]
+bad = []
+for a in json.loads(subprocess.check_output(["ip", "-j", "-4", "addr"])):
+    if a["ifname"].startswith("sp-") or a["ifname"] == "lo":
+        continue
+    for i in a.get("addr_info", []):
+        net = ipaddress.ip_interface(f'{i["local"]}/{i["prefixlen"]}').network
+        bad += [f'{a["ifname"]} {net} overlaps {n}' for n in lab if net.overlaps(n)]
+for r in json.loads(subprocess.check_output(["ip", "-j", "-4", "route"])):
+    if r.get("dev", "").startswith("sp-") or r["dst"] == "default":
+        continue
+    try:
+        net = ipaddress.ip_network(r["dst"], strict=False)
+    except ValueError:
+        continue
+    bad += [f'route {net} dev {r.get("dev")} overlaps {n}' for n in lab if net.overlaps(n)]
+for b in sorted(set(bad)):
+    print("[node] " + b, file=sys.stderr)
+sys.exit(1 if bad else 0)
+PY
 }
 
 key() {
     install -d -m 700 "$STATE"
     [ -s "$STATE/wg.key" ] || (umask 077; wg genkey > "$STATE/wg.key")
     wg pubkey < "$STATE/wg.key"
+}
+
+# The tunnel is a cable for VXLAN, not a path into either host.
+firewall() {
+    iptables -N SP-WG-IN 2>/dev/null || iptables -F SP-WG-IN
+    iptables -A SP-WG-IN -p udp --dport 4789 ! -i "$WG_IF" -j DROP
+    iptables -A SP-WG-IN -i "$WG_IF" -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
+    iptables -A SP-WG-IN -i "$WG_IF" -p icmp -j RETURN
+    iptables -A SP-WG-IN -i "$WG_IF" -p udp --dport 4789 -j RETURN
+    iptables -A SP-WG-IN -i "$WG_IF" -j DROP
+    iptables -C INPUT -j SP-WG-IN 2>/dev/null || iptables -I INPUT 1 -j SP-WG-IN
+    iptables -C FORWARD -i "$WG_IF" -j DROP 2>/dev/null || iptables -I FORWARD 1 -i "$WG_IF" -j DROP
+    # Docker port publishing DNATs in PREROUTING, before INPUT; no TCP over the tunnel at all.
+    iptables -t raw -C PREROUTING -i "$WG_IF" -p tcp -j DROP 2>/dev/null \
+        || iptables -t raw -I PREROUTING 1 -i "$WG_IF" -p tcp -j DROP
+    # Docker, if present, sets FORWARD to DROP and br_netfilter hands bridged frames to it.
+    iptables -C FORWARD -i "$BR" -o "$BR" -j ACCEPT 2>/dev/null || iptables -I FORWARD 2 -i "$BR" -o "$BR" -j ACCEPT
 }
 
 fabric() { # <server-pubkey>
@@ -92,10 +146,7 @@ fabric() { # <server-pubkey>
     for net in 192.168.1.0/24 192.168.10.0/24; do
         ip route replace "$net" via "$GATEWAY" dev "$HOST_IF"
     done
-    # Docker sets FORWARD to DROP and br_netfilter would hand bridged frames to it.
-    if command -v iptables >/dev/null && ! iptables -C FORWARD -i "$BR" -o "$BR" -j ACCEPT 2>/dev/null; then
-        iptables -I FORWARD -i "$BR" -o "$BR" -j ACCEPT 2>/dev/null || true
-    fi
+    firewall
 }
 
 wait_gateway() {
@@ -103,7 +154,7 @@ wait_gateway() {
         ping -c1 -W2 -I "$HOST_IF" "$GATEWAY" >/dev/null 2>&1 && return 0
         sleep 2
     done
-    die "pfSense $GATEWAY does not answer on VLAN 200 (is the server side linked?)"
+    die "pfSense $GATEWAY does not answer on VLAN 200 (is machine 1 linked? see docs/multihost.md, troubleshooting)"
 }
 
 # Edited in place: in containers /etc/hosts is a bind mount and cannot be renamed.
@@ -113,6 +164,22 @@ hosts_entry() { # add|remove
     printf '%s\n' "$t" > /etc/hosts
 }
 
+# Everything a reboot loses; run by "up" and again by the boot unit.
+host_settings() {
+    # containerd's CRI plugin fails with "too many open files" at the default 128
+    sysctl -qw fs.inotify.max_user_instances=1024 fs.inotify.max_user_watches=1048576 || true
+    hosts_entry add
+    # WSL rewrites /etc/hosts at every start unless told not to.
+    if is_wsl && ! grep -qE '^\s*generateHosts\s*=\s*false' /etc/wsl.conf 2>/dev/null; then
+        if grep -q '^\[network\]' /etc/wsl.conf 2>/dev/null; then
+            sed -i '/^\[network\]/a generateHosts=false' /etc/wsl.conf
+        else
+            printf '\n[network]\ngenerateHosts=false\n' >> /etc/wsl.conf
+        fi
+        log "WSL: generateHosts=false set in /etc/wsl.conf"
+    fi
+}
+
 trust() { # <bundle>
     install -m 644 "$1/lab-rootCA.pem" /usr/local/share/ca-certificates/securepipe-lab-rootCA.crt
     update-ca-certificates >/dev/null 2>&1
@@ -120,32 +187,37 @@ trust() { # <bundle>
     install -m 644 "$1/lab-rootCA.pem" /etc/ssl/certs/lab-rootCA.pem
     install -d -m 755 /etc/rancher/k3s
     install -m 600 "$1/registries.yaml" /etc/rancher/k3s/registries.yaml
-    # image pulls go to Harbor's VLAN address, through pfSense
-    hosts_entry add
 }
 
 k3s_binary() {
     local base="https://github.com/k3s-io/k3s/releases/download/${K3S_VERSION/+/%2B}" tmp
-    if [ -x /usr/local/bin/k3s ] && /usr/local/bin/k3s --version | grep -qF "$K3S_VERSION"; then return; fi
+    if [ -x /usr/local/bin/k3s ] && /usr/local/bin/k3s --version | grep -qF "$K3S_VERSION"; then
+        log "k3s $K3S_VERSION already present"; return
+    fi
     tmp=$(mktemp -d)
     curl -fsSL -o "$tmp/k3s" "$base/k3s"
     curl -fsSL -o "$tmp/sums" "$base/sha256sum-amd64.txt"
+    # The checksum file comes from the same GitHub release over HTTPS: this
+    # catches a corrupt download, it does not authenticate the publisher.
     (cd "$tmp" && grep ' k3s$' sums | sha256sum -c - >/dev/null) || die "k3s checksum mismatch"
     install -m 755 "$tmp/k3s" /usr/local/bin/k3s
     rm -rf "$tmp"
-    log "k3s $K3S_VERSION installed (checksum verified)"
+    log "k3s $K3S_VERSION downloaded (checksum verified)"
 }
 
 agent() { # <bundle>
+    # A one-time bootstrap token: add-node.sh deletes it on the server once this
+    # node is Ready, after which the copy kept here is useless.
     install -m 600 "$1/token" "$STATE/token"
     local args=(agent --server "https://$SERVER_API:6443" --token-file "$STATE/token"
                 --node-ip "$NODE_IP" --flannel-iface "$HOST_IF" --node-name "$NODE_NAME"
-                --node-label securepipe.lab/machine=m2)
+                --node-label securepipe.lab/machine=m2 --node-taint "$TAINT")
     if [ -d /run/systemd/system ]; then
         cat > /etc/systemd/system/securepipe-node.service <<EOF
 [Unit]
 Description=SecurePipe production node (k3s agent on VLAN 200)
 After=network-online.target
+Wants=network-online.target
 [Service]
 ExecStartPre=/usr/bin/bash $STATE/node.sh up-net
 ExecStart=/usr/local/bin/k3s ${args[*]}
@@ -178,7 +250,7 @@ EOF
         systemctl enable -q --now securepipe-node.service securepipe-node-routes.timer
         systemctl restart securepipe-node.service
     else
-        # containers used for rehearsal have no systemd
+        # rehearsal containers have no systemd
         pkill -f '^/usr/local/bin/k3s agent' 2>/dev/null || true
         pkill -f 'node.sh routes' 2>/dev/null || true
         nohup /usr/local/bin/k3s "${args[@]}" > /var/log/securepipe-node.log 2>&1 &
@@ -189,7 +261,8 @@ EOF
 # The server-side nodes announce their Docker addresses as flannel endpoints.
 # Reach each one through its VLAN 200 address; they change after a reboot.
 cmd_routes() {
-    local kc=/var/lib/rancher/k3s/agent/k3scontroller.kubeconfig  # flannel's identity: may list nodes pair name vip pub
+    local kc=/var/lib/rancher/k3s/agent/k3scontroller.kubeconfig  # flannel's identity: may list nodes
+    local pair name vip pub
     [ -s "$kc" ] || exit 0
     for pair in $PEERS; do
         name=${pair%%:*} vip=${pair#*:}
@@ -202,26 +275,35 @@ cmd_routes() {
 cmd_up() { # <server-pubkey> <bundle>
     local pub=$1 bundle=$2
     for f in token lab-rootCA.pem registries.yaml; do [ -s "$bundle/$f" ] || die "bundle is missing $f"; done
-    need; key >/dev/null
+    need; preflight_ranges; key >/dev/null
     printf '%s\n' "$pub" > "$STATE/server.pub"
     install -m 755 "$0" "$STATE/node.sh"
     fabric "$pub"; wait_gateway
     log "VLAN 200 reachable: $NODE_IP -> pfSense $GATEWAY"
-    trust "$bundle"; k3s_binary; agent "$bundle"
-    log "k3s agent started as $NODE_NAME"
+    host_settings; trust "$bundle"; k3s_binary; agent "$bundle"
+    log "k3s agent started as $NODE_NAME (taint $TAINT)"
 }
 
-# Zone isolation as seen from this machine: only Harbor may be reached outside VLAN 200.
+# What this machine can reach. Expected: Harbor only outside VLAN 200, nothing
+# on machine 1's host through the tunnel, full-size frames across the tunnel.
+# add-node.sh first proves each denied service is listening (from its own zone),
+# so BLOCKED here means "filtered", not "nobody home".
 cmd_check() {
     local t r bad=0
     for t in "allow Harbor 192.168.10.40 443" "deny Vault 192.168.10.20 8200" \
-             "deny GitLab 192.168.10.10 443" "deny SonarQube 192.168.10.30 8080" "deny Dev 192.168.1.50 22"; do
+             "deny GitLab 192.168.10.10 443" "deny SonarQube 192.168.10.30 8080" \
+             "deny machine-1-host 10.77.0.1 443"; do
         set -- $t
         if timeout 4 bash -c "</dev/tcp/$3/$4" 2>/dev/null; then r=OPEN; else r=BLOCKED; fi
         { [ "$1" = allow ] && [ $r = OPEN ]; } || { [ "$1" = deny ] && [ $r = BLOCKED ]; } || bad=1
-        printf '  %-10s %s:%s %s\n' "$2" "$3" "$4" "$r"
+        printf '  %-15s %s:%s %s\n' "$2" "$3" "$4" "$r"
     done
-    [ $bad = 0 ] && echo "  zone isolation as designed" || { echo "  zone isolation NOT as designed"; return 1; }
+    if ping -c2 -W3 -M do -s 1472 -I "$HOST_IF" "$GATEWAY" >/dev/null 2>&1; then
+        echo "  MTU            1500-byte frames to pfSense across the tunnel: OK"
+    else
+        echo "  MTU            1500-byte frames to pfSense across the tunnel: FAIL"; bad=1
+    fi
+    [ $bad = 0 ] && echo "  isolation and MTU as designed" || { echo "  isolation or MTU NOT as designed"; return 1; }
 }
 
 cmd_status() {
@@ -236,16 +318,22 @@ cmd_down() {
         systemctl disable -q --now securepipe-node.service securepipe-node-routes.timer 2>/dev/null || true
     fi
     pkill -f '^/usr/local/bin/k3s agent' 2>/dev/null || true
-    /usr/local/bin/k3s-killall.sh >/dev/null 2>&1 || true
+    pkill -f 'node.sh routes' 2>/dev/null || true
     for l in "$PORT" "$VX_IF" "$BR" "$WG_IF"; do ip link del "$l" 2>/dev/null || true; done
+    iptables -D INPUT -j SP-WG-IN 2>/dev/null || true
+    iptables -F SP-WG-IN 2>/dev/null || true; iptables -X SP-WG-IN 2>/dev/null || true
+    iptables -D FORWARD -i "$WG_IF" -j DROP 2>/dev/null || true
+    iptables -D FORWARD -i "$BR" -o "$BR" -j ACCEPT 2>/dev/null || true
+    iptables -t raw -D PREROUTING -i "$WG_IF" -p tcp -j DROP 2>/dev/null || true
     hosts_entry remove
-    log "node stopped (state kept in $STATE)"
+    rm -f "$STATE/token"
+    log "node stopped (WireGuard key kept in $STATE; remove the node on machine 1: kubectl delete node $NODE_NAME)"
 }
 
 case "${1:-}" in
     pubkey) need; key ;;
     up) cmd_up "${2:?server public key}" "${3:?bundle directory}" ;;
-    up-net) fabric "$(cat "$STATE/server.pub")"; wait_gateway ;;
+    up-net) fabric "$(cat "$STATE/server.pub")"; host_settings; wait_gateway ;;
     routes) cmd_routes ;;
     check) cmd_check ;;
     status) cmd_status ;;
