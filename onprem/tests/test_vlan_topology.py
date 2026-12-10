@@ -59,6 +59,7 @@ class VlanTopologyTests(unittest.TestCase):
             "k3s-worker-1": "192.168.20.101",
             "k3s-worker-2": "192.168.20.102",
             "k3s-worker-3": "192.168.20.103",
+            "k3s-worker-m2": "192.168.20.104",
         }
         self.assertEqual({name: host.ip for name, host in hosts.items()}, expected)
         for host in hosts.values():

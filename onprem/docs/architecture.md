@@ -59,6 +59,10 @@ Nguồn sự thật của mạng: `vlan-lab/topology.py`; cấu hình pfSense si
 (`pfsense/gen-config.py`). Container giữ nguyên Docker network `lab` và có thêm
 card `spv0` trên VLAN (`pfsense/vlan-services.sh`).
 
+## 1b. Hai máy
+
+Production mở rộng sang máy thứ 2 qua đường hầm WireGuard. Đường hầm chỉ mang VLAN 200, máy 2 là node `sp-node-m2` ở 192.168.20.104. Thêm máy 2 bằng một lệnh `multihost/add-node.sh`. Chi tiết, số đo và giới hạn: [multihost.md](multihost.md).
+
 ## 2. Pipeline (GitLab lab)
 
 gitleaks → semgrep + trivy fs → SonarQube quality gate → quality gate →

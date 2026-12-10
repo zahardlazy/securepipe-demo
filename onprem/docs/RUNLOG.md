@@ -385,3 +385,21 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
 - Lịch sử phiên bản: thêm dòng 1.4 ("Reserved; superseded by 1.5 on the same day") ở cả 9 tài liệu, và dòng 1.1-1.2 ở Reflection. Script: `onprem/scripts/dev/docs/add_rev14.py`. Mục lục đối chiếu lại: 0 lệch; PDF gộp dựng lại 96 trang.
 - Slide v6 slide 6 và 19: thêm chú thích "G1–G6 map to P0–P2 in the Project Plan". P0–P2 nằm ở Project Plan, không phải Proposal. Script: `onprem/scripts/dev/docs/add-goal-map.py`.
 - GitHub repo đã public (kiểm ẩn danh: HTTP 200); gitleaks trên main và onprem/shift: no leaks. Commit có khóa giả của demo CI chỉ nằm trên GitLab lab.
+
+## 2026-12-10 Ràng buộc mới: chạy trên 2 máy (server + node nhỏ)
+
+- Thêm `multihost/`:
+  - `node.sh` chạy trên máy 2: WireGuard, VXLAN chỉ mang VLAN 200, k3s agent `sp-node-m2` ở 192.168.20.104.
+  - `link-server.sh` chạy trên máy 1: gắn cổng VXLAN vào `sp-br-trunk`, chỉ cho VLAN 200 đi qua.
+  - `add-node.sh` cài cả hai phía bằng một lệnh.
+  - `verify-node.sh` kiểm ALLOW/DENY và mạng pod giữa hai máy.
+- Thêm `pfsense/apply-config.sh`: sinh lại luật pfSense từ topology, in phần thay đổi, nạp qua console. Tài liệu: `docs/multihost.md`.
+- topology.py: thêm host `k3s-worker-m2` 192.168.20.104 (Harbor:443, ingress từ Dev). Luật pfSense đã nạp, có thêm 3 luật. `test_vlan_topology` và `test_pfsense_config`: 22 OK.
+- Chạy thử với máy 2 giả lập: container `sp-m2sim` trên mạng 172.30.0.0/24, không nằm trên Docker network `lab`.
+  - `add-node.sh docker sp-m2sim 172.30.0.2`: node Ready sau 18-22 giây. Cách ly: Harbor OPEN; Vault, GitLab, SonarQube, Dev BLOCKED.
+  - `verify-node.sh`: 4 PASS / 0 FAIL. Image đã ký chạy trên máy 2; máy 1 gọi được pod trên máy 2; image chưa ký và tag trỏ lại digest khác bị DENY. RAM node khoảng 162 MB.
+- Lỗi gặp và đã sửa:
+  - `/etc/hosts` trong container không đổi tên được, nên giờ ghi đè tại chỗ.
+  - containerd báo "too many open files": `node.sh` đặt `fs.inotify.max_user_instances=1024`. Trên máy 1 đã đặt runtime bằng `sysctl -w`, mất khi WSL khởi động lại.
+  - Route tới địa chỉ flannel (172.18.x) phải đọc node bằng `k3scontroller.kubeconfig`, vì kubelet chỉ đọc được node của chính nó.
+- Chưa làm: máy 2 thật (đang chờ IP và SSH). Lúc đó chỉ cần `add-node.sh ssh root@<IP>` rồi `verify-node.sh`.
