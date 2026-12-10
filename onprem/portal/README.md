@@ -39,3 +39,18 @@ mở bằng `127.0.0.1` thì CSP chặn script của plugin và các tab không 
 - `compose.override.yaml`, `app-config.local.yaml`, `dynamic-plugins.override.yaml`: `setup.sh` chép vào đúng các chỗ mà README của rhdh-local dành cho override.
 - `catalog/securepipe.yaml`: hệ thống, ứng dụng, pipeline và các dịch vụ. `catalog/add-machine.template.yaml`: 2 template.
 - `catalog/generated/machines.yaml`: do join service ghi, không commit.
+
+## Demo (Self-service → các ô "Cảnh …")
+
+Mỗi cảnh demo là một template. Bấm **Create** là trang task của RHDH hiện từng bước theo thời gian thực;
+phía sau, `lab_actions.py` chạy script trong `onprem/demo/` hoặc đọc API thật (GitLab, Harbor, Vault,
+DefectDojo, K3s) rồi trả về bảng markdown. Kịch bản đầy đủ: `onprem/docs/demo-script.md`.
+
+| Template | Chạy gì | Thời gian |
+|---|---|---|
+| Cảnh 1 · Secret bị chặn ngay lúc commit | `demo/demo-gitleaks-precommit.sh` | ~2 s |
+| Cảnh 1b · Secret lọt hook vẫn bị CI chặn | `demo/demo-gitleaks-ci.sh` | ~3' |
+| Cảnh 2–3 · MR: chỉ quét + gate, main được bảo vệ | `demo/demo-mr-flow.sh` | ~4' |
+| Cảnh 4 · Chạy pipeline đầy đủ | pipeline mới trên main, mỗi job một bước | ~6' |
+| Cảnh 5–6 · Bằng chứng | `demo/demo-verify.sh` + Harbor referrers, Vault, DefectDojo, Kyverno | ~10 s |
+| Cảnh 7–8 · ALLOW / DENY | `demo/demo-kyverno.sh` (6 case), mỗi case một bước | ~1' |

@@ -18,6 +18,7 @@ the machines are written as catalog entities to $MACHINES_YAML every 30 s.
 import hmac
 import json
 import os
+import sys
 import urllib.request
 import re
 import signal
@@ -29,6 +30,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 MULTIHOST = HERE.parent
+sys.path.insert(0, str(MULTIHOST.parent / "portal"))
+import lab_actions  # noqa: E402  demo scenes for the portal templates
 PORT = int(os.environ.get("NODES_UI_PORT", "18093"))
 KUBECTL = os.environ.get("KUBECTL", str(Path.home() / ".local/bin/kubectl"))
 BIND = os.environ.get("NODES_UI_BIND", "127.0.0.1")
@@ -294,6 +297,11 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def demo(self, method):
+        path, _, query = self.path.partition("?")
+        res = lab_actions.handle(method, path, query)
+        return self.send(*res) if res else self.send(404, {"error": "not found"})
+
     def guard(self):
         if self.headers.get("Host") not in ALLOWED_HOSTS:
             self.send(403, {"error": "bad Host"})
@@ -306,6 +314,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.guard():
             return
+        if self.path.startswith("/api/demo/"):
+            return self.demo("GET")
         if self.path == "/api/nodes":
             return self.send(200, nodes())
         if self.path == "/api/job":
@@ -317,6 +327,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.headers.get("X-SecurePipe") != "1":
             return self.send(403, {"error": "missing X-SecurePipe header"})
+        if self.path.startswith("/api/demo/"):
+            return self.demo("POST")
         if self.path in ("/api/join", "/api/verify"):
             job = start("join" if self.path == "/api/join" else "verify")
             if not job:

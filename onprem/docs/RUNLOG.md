@@ -469,3 +469,19 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
   - test notification shown in the bell;
   - RHDH container 0.6 GB RSS (limit 2 GB).
 - Verify: `bash onprem/portal/portal.sh status`, then open http://localhost:7007 → Catalog → securepipe-demo.
+
+## 2026-12-10 — demo scenes in the portal (whole demo from one page)
+
+- Every demo scene is now a Self-service template in the portal (`portal/catalog/demo.templates.yaml`). The task page that RHDH already ships shows each step turning green live, then a results table. `portal/lab_actions.py`, mounted in the join service under `/api/demo/`, runs the existing `onprem/demo/*.sh` scripts or reads the real APIs. Secrets stay server-side.
+- Run through the portal (scaffolder API, plus a Playwright check of the task page):
+  - Scene 1: gitleaks blocks a random AKIA key in 2 s.
+  - Scene 1b: CI catches the secret (MR !32, pipeline #204 failed at gitleaks, later stages skipped); cleaned up.
+  - Scenes 2–3: dev1's push to main is rejected; MR !31 pipeline #203 runs scans and gate only; cleaned up.
+  - Scene 4: new main pipeline #202, 15/15 jobs green, one step each, 6 min 50 s. Summary: digest sha256:e5f0690c…; Harbor referrers carry the signature, CycloneDX SBOM, SLSA v1 provenance and vuln-summary; the running pod matches that digest.
+  - Scenes 5–6: cosign verify gives 3 PASS. Evidence:
+    - Vault: transit key cosign is ecdsa-p256 and not exportable; the full gitlab-ci policy is shown; the JWT role has TTL 900 s and is bound to project securepipe/securepipe-demo, ref main;
+    - DefectDojo: finding counts;
+    - Kyverno: 2 ClusterPolicies in Enforce.
+  - Scenes 7–8: 6 cases in 60 s. Signed: ALLOW. Unsigned, docker.io, CVE critical, missing scan attestation: DENY, with Kyverno's own message. Tag repoint: blocked by Harbor (immutable).
+- `docs/demo-script.md` now leads with the portal-only run sheet; the old tool-by-tool script is kept as the fallback appendix.
+- Verify: open http://localhost:7007 → Self-service → any "Cảnh …" → Create.
