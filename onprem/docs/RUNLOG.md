@@ -380,3 +380,67 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
 - Case 3: pod docker.io bị từ chối, pod image đã ký Running (apply bằng quyền serviceaccount headlamp).
 - Case 2 trọn vòng: `python3 onprem/demo/rehearse-case2.py` PASS: django cũ dừng ở quality-gate (196), sửa xanh (197), reviewer1 approve+merge được hook server nhận, main 198 build/ký/deploy, app trả `xanh-la-47`; revert qua MR (199, 200), app trả `1.0`.
 - Slide v5 còn 2 chỗ lệch: `onprem/docs/slide-v5-can-sua.md` (chưa sửa file slide).
+- Slide v6 (từ v5, v5 giữ nguyên): `onprem/tmp/v6/SecurePipe-C1NE10-Defense-EN-v6.pptx`. Tài liệu v1.7 dựng lại: thêm TC-24, bỏ câu finding quá hạn.
+- Bộ tài liệu v1.7: sửa lỗi trình bày (bảng bìa, trang tràn, bìa biên bản mentor) và vài câu cũ; gộp một PDF 96 trang `onprem/tmp/nop/C1NE.10-SecurePipe-Nguyen Mlo Tay.pdf`. Dựng lại: `merge.py` trong `onprem/tmp/v1.7/`. Mục lục từng tài liệu đối chiếu với trang thật: 0 lệch. PR zahardlazy/securepipe-demo#28 (onprem/shift -> main).
+- Lịch sử phiên bản: thêm dòng 1.4 ("Reserved; superseded by 1.5 on the same day") ở cả 9 tài liệu, và dòng 1.1-1.2 ở Reflection. Script: `onprem/scripts/dev/docs/add_rev14.py`. Mục lục đối chiếu lại: 0 lệch; PDF gộp dựng lại 96 trang.
+- Slide v6 slide 6 và 19: thêm chú thích "G1–G6 map to P0–P2 in the Project Plan". P0–P2 nằm ở Project Plan, không phải Proposal. Script: `onprem/scripts/dev/docs/add-goal-map.py`.
+- GitHub repo đã public (kiểm ẩn danh: HTTP 200); gitleaks trên main và onprem/shift: no leaks. Commit có khóa giả của demo CI chỉ nằm trên GitLab lab.
+
+## 2026-12-10 Ràng buộc mới: chạy trên 2 máy (server + node nhỏ)
+
+- Thêm `multihost/`:
+  - `node.sh` chạy trên máy 2: WireGuard, VXLAN chỉ mang VLAN 200, k3s agent `sp-node-m2` ở 192.168.20.104.
+  - `link-server.sh` chạy trên máy 1: gắn cổng VXLAN vào `sp-br-trunk`, chỉ cho VLAN 200 đi qua.
+  - `add-node.sh` cài cả hai phía bằng một lệnh.
+  - `verify-node.sh` kiểm ALLOW/DENY và mạng pod giữa hai máy.
+- Thêm `pfsense/apply-config.sh`: sinh lại luật pfSense từ topology, in phần thay đổi, nạp qua console. Tài liệu: `docs/multihost.md`.
+- topology.py: thêm host `k3s-worker-m2` 192.168.20.104 (Harbor:443, ingress từ Dev). Luật pfSense đã nạp, có thêm 3 luật. `test_vlan_topology` và `test_pfsense_config`: 22 OK.
+- Chạy thử với máy 2 giả lập: container `sp-m2sim` trên mạng 172.30.0.0/24, không nằm trên Docker network `lab`.
+  - `add-node.sh docker sp-m2sim 172.30.0.2`: node Ready sau 18-22 giây. Cách ly: Harbor OPEN; Vault, GitLab, SonarQube, Dev BLOCKED.
+  - `verify-node.sh`: 4 PASS / 0 FAIL. Image đã ký chạy trên máy 2; máy 1 gọi được pod trên máy 2; image chưa ký và tag trỏ lại digest khác bị DENY. RAM node khoảng 162 MB.
+- Lỗi gặp và đã sửa:
+  - `/etc/hosts` trong container không đổi tên được, nên giờ ghi đè tại chỗ.
+  - containerd báo "too many open files": `node.sh` đặt `fs.inotify.max_user_instances=1024`. Trên máy 1 đã đặt runtime bằng `sysctl -w`, mất khi WSL khởi động lại.
+  - Route tới địa chỉ flannel (172.18.x) phải đọc node bằng `k3scontroller.kubeconfig`, vì kubelet chỉ đọc được node của chính nó.
+- Chưa làm: máy 2 thật (đang chờ IP và SSH). Lúc đó chỉ cần `add-node.sh ssh root@<IP>` rồi `verify-node.sh`.
+
+## 2026-12-10 Review EGM cho 2 máy và sửa
+
+- **Review:** plugin Elephant-Goldfish Model chạy trong một phiên riêng, các reviewer không đọc hội thoại lúc làm. Kết quả: 3 Blocker, 11 Major. Báo cáo gốc nằm trong `docs/egm/`.
+- **Tình trạng:** đã sửa hết. Từng mục và bằng chứng nằm trong `docs/egm/RESOLUTION.md`.
+- **Bảo mật:**
+  - Bỏ token server; dùng bootstrap token một lần và xóa ngay sau khi join. Đã thử: agent vẫn khởi động lại được khi không còn token.
+  - Tường lửa đường hầm: chain `SP-WG-IN` và `raw PREROUTING`, đặt ở cả hai đầu. Trước khi sửa, `10.77.0.1:443` của máy 1 gọi được từ máy 2; giờ BLOCKED.
+  - Ghim host key SSH.
+- **Độ bền:**
+  - Kiểm dải mạng trùng trước khi cài.
+  - Gắn taint cho node máy 2.
+  - `up-net` khôi phục `/etc/hosts` và sysctl.
+  - Đặt `generateHosts=false` trên WSL.
+  - Thêm `securepipe-link.service` trên máy 1. Unit đã thử, rồi disable lại vì peer hiện chỉ là container thử.
+- **Lỗi mới tìm ra nhờ thử trên máy trống:** `ping` không có sẵn trên Ubuntu tối giản, nên `node.sh` giờ tự cài `iputils-ping`.
+- **Kiểm lại trên container máy 2 tạo mới hoàn toàn:**
+  - `add-node.sh` xong trong 49 giây, kiểm cách ly có đối chứng.
+  - `verify-node.sh` 5 PASS / 0 FAIL: pull thật qua pfSense, pod giữa hai máy gọi được nhau, DENY đúng policy.
+  - Unit test 23 OK.
+- **Chưa làm:** máy 2 thật.
+
+## 2026-12-10 — Machine 2 (real Windows laptop, Wi-Fi) joined and verified
+
+- Ran (machine 1, lab user): `HOSTKEY=SHA256:crFmjRqhK9Qi6ipwtQldr6ZttXubAHBZyVvLVO1G/Vk bash onprem/multihost/add-node.sh ssh root@192.168.1.29`, then `bash onprem/multihost/verify-node.sh`.
+- Result: `sp-node-m2` Ready (kernel 6.18.58.1, machine 2's own WSL); isolation as designed (Harbor OPEN; Vault, GitLab, SonarQube, machine-1 host BLOCKED); verify 5 PASS / 0 FAIL (signed ALLOWED on m2, pulled from Harbor via pfSense, HTTP from machine 1, unsigned and repointed DENIED).
+- Fixes found only on the real machine (onprem/multihost/node.sh):
+  1. WSL mirrored networking does not deliver inbound UDP to the kernel WireGuard socket (machine 2 received 0 B; a Python UDP socket on 51820 did receive). On WSL the node now runs `wireguard-go` (userspace). A socat relay was tried first and dropped.
+  2. Fragmented tunnel packets are lost over Wi-Fi (1400-byte ping to 192.168.20.100 lost, 1300 OK), so k3s hung at `failed to get CA certs`. `sp-v200` now uses MTU 1370; `node.sh check` tests 1370-byte packets to the K3s API.
+  3. Home Wi-Fi 192.168.1.0/24 overlaps the Dev zone: only 192.168.1.50/32 is routed through pfSense; other overlaps still stop.
+- Verify: `kubectl get node sp-node-m2 -o wide`; `bash onprem/multihost/verify-node.sh`. Full log in `onprem/docs/multihost.md`, section "Kết quả trên máy 2 thật".
+- Recovery on the real machine 2: with the agent stopped, `wireguard-go` killed and `sp-wg0`/`sp-vx200` gone, `systemctl start securepipe-node` rebuilt the tunnel and VLAN 200 (MTU 1370); `verify-node.sh` 5 PASS / 0 FAIL again. A full power-off or `wsl --shutdown` of machine 2 was not tested.
+
+## 2026-12-10 — Machine 2 setup reduced to three pastes
+
+- New `onprem/multihost/invite.sh` (machine 1): creates the SSH key if missing, prints one PowerShell line that downloads `join-windows.ps1` at a pinned commit from GitHub, checks its SHA-256 and runs it with machine 1's public key.
+- New `onprem/multihost/join-windows.ps1` (machine 2, admin PowerShell, idempotent): WSL + Ubuntu-24.04, `.wslconfig` mirrored (merged, keeps other keys), Hyper-V firewall TCP 22 / UDP 51820 + host UDP 51820 rule, stops Windows sshd, systemd + openssh-server + machine 1 key for root, logon task that keeps Ubuntu running (no open window), checks mirrored took effect, prints and copies the `add-node.sh ... && verify-node.sh` line for machine 1.
+- `add-node.sh` now loads the pfSense rules for machine 2 itself when missing.
+- Checked: PowerShell parser 0 errors; the PowerShell->WSL helper (script on stdin, base64 args) ran on machine 1; `.wslconfig` merge tested on three temp copies (empty, nat + other sections, already mirrored). Not yet run end to end on machine 2.
+- Why not NetBird/Headscale/ZeroTier: extra control plane, and they are L3 meshes; the lab needs VLAN 200 at L2 behind pfSense.
+- End to end on the real machine 2: the invite line pasted into an admin PowerShell ran `join-windows.ps1` (keepalive task running, ssh and securepipe-node active, host key printed = pinned SHA256:crFm…); the printed line on machine 1 joined in 21 s and `verify-node.sh` gave 5 PASS / 0 FAIL. Fix: the key check now compares the key body, not the whole line (the first run added the key a second time because the older copy had a comment); duplicate removed on machine 2. Not tested: a Windows PC without WSL.

@@ -53,6 +53,9 @@ HOSTS: tuple[Host, ...] = (
     Host("k3s-worker-1", ZONE_BY_ID[200], "192.168.20.101", "K3s worker"),
     Host("k3s-worker-2", ZONE_BY_ID[200], "192.168.20.102", "K3s worker"),
     Host("k3s-worker-3", ZONE_BY_ID[200], "192.168.20.103", "K3s worker"),
+    # A second physical machine: its VLAN 200 is the same 802.1Q segment, carried
+    # over an encrypted tunnel (onprem/multihost).
+    Host("k3s-worker-m2", ZONE_BY_ID[200], "192.168.20.104", "K3s worker on machine 2"),
 )
 
 HOST_BY_NAME = {host.name: host for host in HOSTS}
@@ -67,7 +70,8 @@ FLOWS: tuple[Flow, ...] = (
     Flow(("dev",), "192.168.20.101", "tcp", (80, 443), "Developer to application ingress (worker 1)"),
     Flow(("dev",), "192.168.20.102", "tcp", (80, 443), "Developer to application ingress (worker 2)"),
     Flow(("dev",), "192.168.20.103", "tcp", (80, 443), "Developer to application ingress (worker 3)"),
-    Flow(("k3s-control", "k3s-worker-1", "k3s-worker-2", "k3s-worker-3"), "192.168.10.40", "tcp", (443,), "K3s pulls signed artifacts from Harbor"),
+    Flow(("dev",), "192.168.20.104", "tcp", (80, 443), "Developer to application ingress (machine 2)"),
+    Flow(("k3s-control", "k3s-worker-1", "k3s-worker-2", "k3s-worker-3", "k3s-worker-m2"), "192.168.10.40", "tcp", (443,), "K3s pulls signed artifacts from Harbor"),
 )
 
 PROBE_PORTS: dict[str, tuple[int, ...]] = {

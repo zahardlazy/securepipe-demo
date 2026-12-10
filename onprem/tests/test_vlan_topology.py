@@ -59,6 +59,7 @@ class VlanTopologyTests(unittest.TestCase):
             "k3s-worker-1": "192.168.20.101",
             "k3s-worker-2": "192.168.20.102",
             "k3s-worker-3": "192.168.20.103",
+            "k3s-worker-m2": "192.168.20.104",
         }
         self.assertEqual({name: host.ip for name, host in hosts.items()}, expected)
         for host in hosts.values():
@@ -115,6 +116,18 @@ class VlanTopologyTests(unittest.TestCase):
                     "192.168.20.101", destination, port
                 )
                 self.assertEqual(decision, "deny")
+
+    def test_machine_two_node_gets_production_policy_only(self):
+        # sp-node-m2 on the second machine: Harbor HTTPS out, developer ingress in, nothing else
+        allow = self.topology.firewall_decision("192.168.20.104", "192.168.10.40", 443)[0]
+        self.assertEqual(allow, "allow")
+        for destination, port in [("192.168.10.10", 443), ("192.168.10.20", 8200),
+                                  ("192.168.10.30", 8080), ("192.168.1.50", 22)]:
+            with self.subTest(destination=destination, port=port):
+                self.assertEqual(self.topology.firewall_decision("192.168.20.104", destination, port)[0], "deny")
+        for port, expected in [(80, "allow"), (443, "allow"), (22, "deny")]:
+            with self.subTest(ingress=port):
+                self.assertEqual(self.topology.firewall_decision("192.168.1.50", "192.168.20.104", port)[0], expected)
 
     def test_same_zone_traffic_is_allowed(self):
         decision, _ = self.topology.firewall_decision(
