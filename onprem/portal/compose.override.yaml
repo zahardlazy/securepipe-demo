@@ -1,0 +1,32 @@
+# SecurePipe overrides for the upstream rhdh-local compose project (copied into
+# ~/rhdh-local as compose.override.yaml by onprem/portal/setup.sh).
+# - Intelligent Assistant (LLM) off, as in upstream's compose.intelligent-assistant-disabled example.
+# - Portal only on 127.0.0.1:7007; the Node inspector port is not published.
+# - Joined to the lab network so it reaches gitlab/sonarqube.lab.local (edge) and the K3s API.
+# - Trusts the lab CA instead of disabling TLS checks.
+services:
+  lightspeed-core:
+    profiles: [intelligent-assistant]
+
+  rhdh:
+    ports: !override
+      - "127.0.0.1:7007:7007"
+    environment:
+      NODE_OPTIONS: "--no-node-snapshot"
+      # lab CA + K3s API CA, bundled by setup.sh
+      NODE_EXTRA_CA_CERTS: /opt/app-root/src/configs/extra-files/securepipe-ca-bundle.pem
+    volumes:
+      - ${SECUREPIPE_PORTAL}/catalog:/opt/app-root/src/securepipe-catalog:ro
+    networks: [default, lab]
+    restart: unless-stopped
+    mem_limit: 2g
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:7007/.backstage/health/v1/readiness >/dev/null"]
+      interval: 15s
+      timeout: 5s
+      retries: 40
+      start_period: 60s
+
+networks:
+  lab:
+    external: true

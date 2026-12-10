@@ -1,0 +1,158 @@
+# SecurePipe on-prem: everything the lab runs, as Backstage catalog entities.
+# Machines (Resource type "machine") are generated live by the join service into
+# generated/machines.yaml.
+apiVersion: backstage.io/v1alpha1
+kind: Group
+metadata:
+  name: securepipe-team
+  title: Nhóm C1NE.10
+spec:
+  type: team
+  children: []
+  members: [guest]
+---
+apiVersion: backstage.io/v1alpha1
+kind: Domain
+metadata:
+  name: supply-chain
+  title: Chuỗi cung ứng phần mềm
+  description: commit -> quét -> build -> SBOM -> ký -> đẩy -> kiểm tra khi triển khai -> ALLOW/DENY
+spec:
+  owner: group:default/securepipe-team
+---
+apiVersion: backstage.io/v1alpha1
+kind: System
+metadata:
+  name: securepipe
+  title: SecurePipe on-prem
+  description: Pipeline bảo mật chuỗi cung ứng chạy trên 2 máy (máy 1 server WSL2, máy 2 nối qua WireGuard + VLAN 200).
+  links:
+    - {url: "https://gitlab.lab.local/securepipe/securepipe-demo/-/pipelines", title: Pipeline GitLab, icon: dashboard}
+    - {url: "https://harbor.lab.local/harbor/projects", title: Harbor, icon: dashboard}
+    - {url: "http://127.0.0.1:18082/", title: Policy Reporter (Kyverno), icon: dashboard}
+    - {url: "http://127.0.0.1:14466/", title: Headlamp (K3s), icon: dashboard}
+spec:
+  owner: group:default/securepipe-team
+  domain: supply-chain
+---
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: securepipe-demo
+  title: securepipe-demo (ứng dụng)
+  description: Ứng dụng Flask đi qua toàn bộ pipeline; chỉ image được ký mới chạy được trên K3s.
+  annotations:
+    gitlab.com/instance: gitlab.lab.local
+    gitlab.com/project-slug: securepipe/securepipe-demo
+    sonarqube.org/project-key: securepipe-demo
+    backstage.io/kubernetes-id: securepipe-app
+    backstage.io/kubernetes-namespace: securepipe-app
+    backstage.io/kubernetes-label-selector: app=securepipe-app
+  tags: [python, flask, cosign, kyverno]
+  links:
+    - {url: "https://gitlab.lab.local/securepipe/securepipe-demo", title: Mã nguồn, icon: github}
+    - {url: "https://harbor.lab.local/harbor/projects", title: Image + chữ ký + SBOM (Harbor), icon: dashboard}
+    - {url: "https://defectdojo.lab.local/", title: Lỗ hổng (DefectDojo), icon: dashboard}
+    - {url: "https://sonarqube.lab.local/dashboard?id=securepipe-demo", title: SonarQube, icon: dashboard}
+    - {url: "http://127.0.0.1:18080/", title: Ứng dụng đang chạy, icon: web}
+spec:
+  type: service
+  lifecycle: production
+  owner: group:default/securepipe-team
+  system: securepipe
+  dependsOn:
+    - resource:default/gitlab
+    - resource:default/harbor
+    - resource:default/vault
+    - resource:default/k3s-cluster
+    - resource:default/kyverno
+---
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: securepipe-pipeline
+  title: Pipeline CI (GitLab)
+  description: "gitleaks -> semgrep 1.181.0 + trivy fs -> sonarqube -> quality gate -> kaniko -> syft (CycloneDX) -> cosign sign/attest (hashivault://cosign) -> cosign verify -> deploy -> defectdojo"
+  annotations:
+    gitlab.com/instance: gitlab.lab.local
+    gitlab.com/project-slug: securepipe/securepipe-demo
+  links:
+    - {url: "https://gitlab.lab.local/securepipe/securepipe-demo/-/pipelines", title: Các lần chạy, icon: dashboard}
+    - {url: "https://gitlab.lab.local/securepipe/securepipe-demo/-/blob/main/.gitlab-ci.yml", title: .gitlab-ci.yml, icon: docs}
+spec:
+  type: pipeline
+  lifecycle: production
+  owner: group:default/securepipe-team
+  system: securepipe
+  dependsOn: [resource:default/gitlab-runner, resource:default/vault, resource:default/harbor, resource:default/sonarqube, resource:default/defectdojo]
+---
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata:
+  name: gitlab
+  title: GitLab CE
+  description: Mã nguồn, merge request có review, pipeline. Sau edge TLS.
+  links: [{url: "https://gitlab.lab.local", title: Mở GitLab, icon: dashboard}]
+spec: {type: service, owner: group:default/securepipe-team, system: securepipe}
+---
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata:
+  name: gitlab-runner
+  title: GitLab Runner (Docker executor)
+  description: Chạy các job trên mạng lab, tin CA nội bộ.
+spec: {type: service, owner: group:default/securepipe-team, system: securepipe, dependsOn: [resource:default/gitlab]}
+---
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata:
+  name: vault
+  title: HashiCorp Vault
+  description: Transit key ecdsa-p256 "cosign" (chỉ sign/verify), JWT auth từ id_token GitLab, token 15 phút, KV cho robot Harbor / Sonar / kubeconfig.
+  links: [{url: "https://vault.lab.local/ui/", title: Mở Vault, icon: dashboard}]
+spec: {type: secrets-manager, owner: group:default/securepipe-team, system: securepipe}
+---
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata:
+  name: harbor
+  title: Harbor
+  description: Project securepipe; image theo digest, chữ ký Cosign, attestation SBOM CycloneDX + provenance.
+  links: [{url: "https://harbor.lab.local/harbor/projects", title: Mở Harbor, icon: dashboard}]
+spec: {type: container-registry, owner: group:default/securepipe-team, system: securepipe}
+---
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata:
+  name: sonarqube
+  title: SonarQube
+  description: SAST + quality gate cho securepipe-demo.
+  links: [{url: "https://sonarqube.lab.local/dashboard?id=securepipe-demo", title: Mở SonarQube, icon: dashboard}]
+spec: {type: service, owner: group:default/securepipe-team, system: securepipe}
+---
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata:
+  name: defectdojo
+  title: DefectDojo
+  description: Gom kết quả Semgrep + Trivy từ CI, khử trùng lặp.
+  links: [{url: "https://defectdojo.lab.local/", title: Mở DefectDojo, icon: dashboard}]
+spec: {type: service, owner: group:default/securepipe-team, system: securepipe}
+---
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata:
+  name: k3s-cluster
+  title: Cụm K3s (k3d)
+  description: 1 server + 3 agent trên máy 1, node sp-node-m2 trên máy 2 (VLAN 200, taint securepipe.lab/machine=m2).
+  links: [{url: "http://127.0.0.1:14466/", title: Headlamp, icon: dashboard}]
+spec: {type: kubernetes-cluster, owner: group:default/securepipe-team, system: securepipe}
+---
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata:
+  name: kyverno
+  title: Kyverno (verifyImages, Enforce)
+  description: Image harbor.lab.local/securepipe/* phải có chữ ký Cosign khớp khóa công khai xuất từ Vault; image chưa ký hoặc tag trỏ sang digest khác bị DENY.
+  links: [{url: "http://127.0.0.1:18082/", title: Policy Reporter, icon: dashboard}]
+spec: {type: admission-controller, owner: group:default/securepipe-team, system: securepipe, dependsOn: [resource:default/k3s-cluster, resource:default/vault]}

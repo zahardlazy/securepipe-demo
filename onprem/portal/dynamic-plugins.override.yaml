@@ -1,0 +1,57 @@
+# SecurePipe plugin set (copied into ~/rhdh-local/configs/dynamic-plugins/ by setup.sh).
+# Every plugin is a published RHDH build: ref:// = RHDH 2.1 plugin catalog
+# (quay.io/rhdh/plugin-catalog-index:2.1), oci:// = github.com/redhat-developer/rhdh-plugin-export-overlays.
+# RHDH 2.1 runs the Backstage new frontend system: plugins bring their own entity tabs
+# and cards, so no mountPoints are configured here (see app-config.local.yaml app.extensions).
+includes:
+  - dynamic-plugins.default.yaml
+
+plugins:
+  - package: ref://backstage-plugin-auth-backend-module-guest-provider
+    enabled: true
+
+  # Kubernetes + Topology: pods, deployments, logs of securepipe-app ("Deployment" tab)
+  - package: ref://backstage-plugin-kubernetes-backend
+    enabled: true
+  - package: ref://backstage-plugin-kubernetes
+    enabled: true
+  - package: ref://backstage-community-plugin-topology
+    enabled: true
+
+  # GitLab: pipelines, merge requests, contributors ("Gitlab" tab)
+  - package: oci://ghcr.io/redhat-developer/rhdh-plugin-export-overlays/immobiliarelabs-backstage-plugin-gitlab-backend:bs_1.49.4__7.0.1
+    enabled: true
+  - package: oci://ghcr.io/redhat-developer/rhdh-plugin-export-overlays/immobiliarelabs-backstage-plugin-gitlab:bs_1.49.4__7.0.1
+    enabled: true
+
+  # SonarQube quality gate / ratings through RHDH Scorecard ("Scorecard" tab)
+  - package: ref://red-hat-developer-hub-backstage-plugin-scorecard
+    enabled: true
+  - package: ref://red-hat-developer-hub-backstage-plugin-scorecard-backend
+    enabled: true
+  - package: ref://red-hat-developer-hub-backstage-plugin-scorecard-backend-module-sonarqube
+    enabled: true
+
+  # Self-service: "Thêm máy vào lab" / "Kiểm tra máy 2" call the join service through the proxy
+  - package: ref://roadiehq-scaffolder-backend-module-http-request
+    enabled: true
+
+  # Bell notifications (join progress), live via signals
+  - package: ref://backstage-plugin-notifications-backend
+    enabled: true
+  - package: ref://backstage-plugin-notifications
+    enabled: true
+  - package: ref://backstage-plugin-signals-backend
+    enabled: true
+  - package: ref://backstage-plugin-signals
+    enabled: true
+
+  # off: onboarding drawer, LLM assistant, Quay demo, usage telemetry
+  - package: ref://red-hat-developer-hub-backstage-plugin-quickstart
+    enabled: false
+  - package: ref://red-hat-developer-hub-backstage-plugin-intelligent-assistant
+    enabled: false
+  - package: ref://red-hat-developer-hub-backstage-plugin-intelligent-assistant-backend
+    enabled: false
+  - package: ref://backstage-community-plugin-analytics-provider-segment
+    enabled: false

@@ -444,3 +444,28 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
 - Checked: PowerShell parser 0 errors; the PowerShell->WSL helper (script on stdin, base64 args) ran on machine 1; `.wslconfig` merge tested on three temp copies (empty, nat + other sections, already mirrored). Not yet run end to end on machine 2.
 - Why not NetBird/Headscale/ZeroTier: extra control plane, and they are L3 meshes; the lab needs VLAN 200 at L2 behind pfSense.
 - End to end on the real machine 2: the invite line pasted into an admin PowerShell ran `join-windows.ps1` (keepalive task running, ssh and securepipe-node active, host key printed = pinned SHA256:crFm…); the printed line on machine 1 joined in 21 s and `verify-node.sh` gave 5 PASS / 0 FAIL. Fix: the key check now compares the key body, not the whole line (the first run added the key a second time because the older copy had a comment); duplicate removed on machine 2. Not tested: a Windows PC without WSL.
+
+## 2026-12-10 — one-paste Linux join + SecurePipe portal (GUI tổng)
+
+- Linux one-paste rehearsal on a fresh container (sp-m2sim, Ubuntu, no WSL marker): `invite.sh` printed both lines; the Linux line ran `join-linux.sh` (SSH up, key added, READY). `find-node.sh` found it on 172.30.0.0/24 with the invite code, then add-node joined it in 53 s: isolation as designed and MTU 1370 OK. Container and network removed afterwards.
+- Real machine 2 restored right after: `add-node.sh ssh root@192.168.1.29` DONE in 21 s, `verify-node.sh` 5 PASS / 0 FAIL.
+- Portal = Red Hat Developer Hub 2.1 via upstream rhdh-local (pinned 9bbe02d, not forked). `onprem/portal/setup.sh` copies our 3 override files into the paths upstream documents and writes `~/rhdh-local/.env` (600) from ~/secrets, Vault kv/ci/sonarqube and dashboard/.env. `portal.sh up|down|status` also starts the join service.
+- Plugins (all published builds): GitLab 7.0.1 (overlay), Kubernetes and Topology, Scorecard with the SonarQube module, scaffolder http-request, notifications and signals. LLM assistant, quickstart and Segment are off.
+- Issues fixed while bringing it up:
+  - symlinked config files are invisible inside the container, so they are copied instead;
+  - RHDH 2.1 runs the new frontend system: legacy mountPoints have no effect and tabs come from the plugins;
+  - the overlay SonarQube frontend fails to load under the new frontend system, so Scorecard is used;
+  - the K8s plugin ignored `caData`, so the K3s CA goes into the `NODE_EXTRA_CA_CERTS` bundle;
+  - 403 on limitranges, resourcequotas and metrics: `k8s-portal-read.yaml` grants read only;
+  - `/api/join` answered before `invite.sh` had produced the lines; it now waits up to 60 s;
+  - the empty upstream home page was turned off.
+- The old handwritten Nodes page (`index.html`, `nodes-ui.sh`) is removed. `server.py` is now a headless join service: it binds to the lab gateway, requires a token, posts notifications and writes the machines catalog.
+- Verified (Playwright in a container, `http://localhost:7007`):
+  - Gitlab tab: contributors, languages, MR stats, pipelines table;
+  - Scorecard: SonarQube 0 smells / 0 bugs / security rating 5 / 0 hotspots (live from the server);
+  - Kubernetes: 1 pod, no fetch errors after the RBAC fix;
+  - 5 machines listed: 4 on machine 1 and sp-node-m2 on machine 2, all Ready;
+  - template "Thêm máy vào lab" (linux) returns the pinned join line, and the job is cancelled through the proxy;
+  - test notification shown in the bell;
+  - RHDH container 0.6 GB RSS (limit 2 GB).
+- Verify: `bash onprem/portal/portal.sh status`, then open http://localhost:7007 → Catalog → securepipe-demo.

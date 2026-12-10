@@ -1,0 +1,74 @@
+# SecurePipe portal settings (copied into ~/rhdh-local/configs/app-config/).
+# Secrets come from ~/rhdh-local/.env, written by setup.sh from ~/secrets and the
+# dashboard's read-only credentials; none are in this file.
+app:
+  title: SecurePipe
+  baseUrl: ${BASE_URL}
+  # Arrays replace the image's app.extensions. The empty upstream home page is off;
+  # RHDH's own homepage plugin serves "/".
+  extensions:
+    - page:home: false
+    - home-page-widget:search/search-bar: false
+    - entity-content:techdocs: false
+    - entity-content:api-docs/apis: false
+
+backend:
+  baseUrl: ${BASE_URL}
+  auth:
+    externalAccess:
+      # used by the join service (onprem/multihost/nodes-ui/server.py) to post notifications
+      - type: static
+        options:
+          token: ${PORTAL_JOIN_TOKEN}
+          subject: securepipe-join-service
+
+integrations:
+  gitlab:
+    - host: gitlab.lab.local
+      apiBaseUrl: https://gitlab.lab.local/api/v4
+      baseUrl: https://gitlab.lab.local
+      token: ${GITLAB_TOKEN}
+
+sonarqube:
+  baseUrl: https://sonarqube.lab.local
+  apiKey: ${SONARQUBE_TOKEN}
+
+kubernetes:
+  serviceLocatorMethod:
+    type: multiTenant
+  clusterLocatorMethods:
+    - type: config
+      clusters:
+        - name: securepipe-k3s
+          url: https://k3d-securepipe-serverlb:6443
+          authProvider: serviceAccount
+          serviceAccountToken: ${K8S_TOKEN}
+          caData: ${K8S_CA_DATA}
+  customResources:
+    - group: wgpolicyk8s.io
+      apiVersion: v1alpha2
+      plural: policyreports
+
+proxy:
+  endpoints:
+    /securepipe-join:
+      target: ${PORTAL_JOIN_URL}
+      changeOrigin: true
+      credentials: dangerously-allow-unauthenticated
+      allowedMethods: [GET, POST]
+      headers:
+        X-SecurePipe: "1"
+        X-SecurePipe-Token: ${PORTAL_JOIN_TOKEN}
+
+catalog:
+  rules:
+    - allow: [Component, System, API, Resource, Location, Domain, Group, User, Template]
+  locations:
+    - type: file
+      target: /opt/app-root/src/securepipe-catalog/securepipe.yaml
+    - type: file
+      target: /opt/app-root/src/securepipe-catalog/add-machine.template.yaml
+      rules:
+        - allow: [Template]
+    - type: file
+      target: /opt/app-root/src/securepipe-catalog/generated/machines.yaml

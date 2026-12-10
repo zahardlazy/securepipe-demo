@@ -1,0 +1,71 @@
+apiVersion: scaffolder.backstage.io/v1beta3
+kind: Template
+metadata:
+  name: add-machine
+  title: Thêm máy vào lab
+  description: Tạo lời mời một lần. Dán 1 dòng trên máy mới (Windows hoặc Linux); máy 1 tự tìm, nối WireGuard + VLAN 200, cho vào K3s và kiểm tra 5 mục. Tiến độ hiện ở chuông thông báo.
+  tags: [multihost, k3s]
+spec:
+  owner: group:default/securepipe-team
+  type: machine
+  parameters:
+    - title: Máy mới
+      required: [os]
+      properties:
+        os:
+          title: Hệ điều hành của máy mới
+          type: string
+          enum: [windows, linux]
+          enumNames: ["Windows 11 (PowerShell Administrator)", "Linux Ubuntu/Debian/Fedora/RHEL (terminal có sudo)"]
+          default: windows
+  steps:
+    - id: join
+      name: Tạo lời mời và bắt đầu chờ máy mới
+      action: http:backstage:request
+      input:
+        method: POST
+        path: /proxy/securepipe-join/api/join
+        headers:
+          content-type: application/json
+  output:
+    text:
+      - title: Dán dòng này trên máy mới
+        content: |
+          {% if parameters.os == 'windows' %}**Windows**: Start → PowerShell → *Run as administrator*, dán:
+
+          ```
+          ${{ steps.join.output.body.line }}
+          ```
+          {% else %}**Linux**: mở terminal (user có sudo), dán:
+
+          ```
+          ${{ steps.join.output.body.line_linux }}
+          ```
+          {% endif %}
+          Không phải làm gì thêm. Máy 1 tự tìm máy mới trong mạng LAN (mã mời một lần), nối vào cụm và chạy 5 kiểm tra; mỗi bước báo ở chuông 🔔 góc trên. Máy hiện ở **Catalog → Resource → machine** khi xong.
+    links:
+      - title: Danh sách máy
+        url: /catalog?filters[kind]=resource&filters[type]=machine
+---
+apiVersion: scaffolder.backstage.io/v1beta3
+kind: Template
+metadata:
+  name: verify-machines
+  title: Kiểm tra máy 2
+  description: Chạy lại 5 kiểm tra (node Ready, pod trên máy 2, truy cập chéo, image chưa ký và tag trỏ lại bị Kyverno chặn). Kết quả ở chuông thông báo.
+  tags: [multihost, kyverno]
+spec:
+  owner: group:default/securepipe-team
+  type: machine
+  parameters: []
+  steps:
+    - id: verify
+      name: Bắt đầu kiểm tra
+      action: http:backstage:request
+      input:
+        method: POST
+        path: /proxy/securepipe-join/api/verify
+  output:
+    links:
+      - title: Danh sách máy
+        url: /catalog?filters[kind]=resource&filters[type]=machine
