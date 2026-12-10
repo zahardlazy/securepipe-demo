@@ -113,7 +113,8 @@ systemctl enable -q --now ssh
 install -d -m 700 /root/.ssh
 touch /root/.ssh/authorized_keys; chmod 600 /root/.ssh/authorized_keys
 key=$(echo "$1" | base64 -d)
-grep -qxF "$key" /root/.ssh/authorized_keys || echo "$key" >> /root/.ssh/authorized_keys
+# compare the key itself, not the comment after it
+awk -v k="$(echo "$key" | cut -d' ' -f2)" '$2 == k {f=1} END {exit !f}' /root/.ssh/authorized_keys || echo "$key" >> /root/.ssh/authorized_keys
 '@ @((B64 $ServerKey)) | Out-Null
 Step "SSH ready in $Distro (root, key of machine 1 only)"
 
