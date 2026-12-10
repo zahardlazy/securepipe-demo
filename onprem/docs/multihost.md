@@ -13,7 +13,7 @@ Mục tiêu: lab không còn bị giới hạn ở một máy.
 | Máy 2 | **Máy Windows thứ hai thật** (WSL2 Ubuntu 24.04, `mirrored`, kernel 6.18.58.1, IP wifi 192.168.1.29). Thêm container Ubuntu làm mới hoàn toàn để thử cài từ đầu | Cài từ đầu hoàn toàn trên máy thật (máy thật đã có sẵn k3s từ lần chạy trước) |
 | Kết nối | `add-node.sh ssh` qua wifi thật (ghim host key), `add-node.sh docker` | Hotspot |
 | Mạng | Đường hầm userspace `wireguard-go` trên WSL, VLAN 200, pfSense, MTU 1370 qua wifi, dải wifi trùng Dev 192.168.1.0/24 | Dây mạng |
-| Khởi động lại | Máy 1: `link-server.sh reup` và `securepipe-link.service`. Máy 2: `node.sh up-net` (trên container) | Khởi động lại máy 2 thật, WSL máy 2 tự tắt khi rảnh |
+| Khởi động lại | Máy 1: `link-server.sh reup` và `securepipe-link.service`. Máy 2 thật: tắt agent và `wireguard-go`, mất `sp-wg0`/`sp-vx200`, rồi `systemctl start securepipe-node` tự dựng lại hầm và VLAN (MTU 1370), verify lại 5/5 PASS | Tắt hẳn máy 2 hoặc `wsl --shutdown` |
 | Bảo mật | Token join một lần, tường lửa đường hầm, chặn dải mạng trùng | Thử tấn công từ máy 2 |
 
 

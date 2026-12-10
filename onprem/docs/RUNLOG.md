@@ -434,3 +434,4 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
   2. Fragmented tunnel packets are lost over Wi-Fi (1400-byte ping to 192.168.20.100 lost, 1300 OK), so k3s hung at `failed to get CA certs`. `sp-v200` now uses MTU 1370; `node.sh check` tests 1370-byte packets to the K3s API.
   3. Home Wi-Fi 192.168.1.0/24 overlaps the Dev zone: only 192.168.1.50/32 is routed through pfSense; other overlaps still stop.
 - Verify: `kubectl get node sp-node-m2 -o wide`; `bash onprem/multihost/verify-node.sh`. Full log in `onprem/docs/multihost.md`, section "Kết quả trên máy 2 thật".
+- Recovery on the real machine 2: with the agent stopped, `wireguard-go` killed and `sp-wg0`/`sp-vx200` gone, `systemctl start securepipe-node` rebuilt the tunnel and VLAN 200 (MTU 1370); `verify-node.sh` 5 PASS / 0 FAIL again. A full power-off or `wsl --shutdown` of machine 2 was not tested.
