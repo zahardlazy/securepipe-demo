@@ -1,6 +1,6 @@
-=== Kyverno admission demo 2026-12-10T06:28:58Z ===
+=== Kyverno admission demo 2026-12-05T19:14:39Z ===
 cluster: k3d securepipe, namespace securepipe-app, policies in Enforce mode
-signed image under test: harbor.lab.local/securepipe/app@sha256:e5f0690ca231225c53cbbd992c03d4b9ba8b52b4770886dad08cacca3a58107e (pipeline 202)
+signed image under test: harbor.lab.local/securepipe/app@sha256:915613ae890deb14c514d40222831a2cc63907de358f6d4ca370d0f35dcb60c4 (pipeline 192)
 
 --- Case 1: signed image@digest (latest main pipeline) in namespace securepipe-app ---
 PASS: Case 1: pod task3-signed admitted and Running with the signed image@digest
@@ -34,17 +34,17 @@ restrict-image-registries-securepipe-app:
 PASS: Case 4: docker.io image DENIED at admission (restrict-image-registries-securepipe-app)
 
 --- Case 5: signed image whose scan summary reports a CRITICAL vulnerability ---
-image: harbor.lab.local/securepipe/task3-unsigned@sha256:152a92effffa7e561872d32c48588ea8985e8a46b76def9656a5e32e9589b4be
+image: harbor.lab.local/securepipe/task3-unsigned@sha256:ae2f27da73bef0f93cd9a3391652fd8aa0d648ed447d43e955b28df62b6c2764
 kubectl output: Error from server: admission webhook "mutate.kyverno.svc-fail" denied the request: 
 
 resource Pod/securepipe-app/task3-critical was blocked due to the following policies 
 
 verify-securepipe-images:
-  verify-signature-and-required-attestations: 'image attestations verification failed, verifiedCount: 0, requiredCount: 1, error: .attestations[2].attestors[0].entries[2].keys: attestation checks failed for harbor.lab.local/securepipe/task3-unsigned@sha256:152a92effffa7e561872d32c48588ea8985e8a46b76def9656a5e32e9589b4be and predicate https://securepipe.lab/attestations/vuln-summary/v1: '
+  verify-signature-and-required-attestations: 'image attestations verification failed, verifiedCount: 0, requiredCount: 1, error: .attestations[2].attestors[0].entries[2].keys: attestation checks failed for harbor.lab.local/securepipe/task3-unsigned@sha256:ae2f27da73bef0f93cd9a3391652fd8aa0d648ed447d43e955b28df62b6c2764 and predicate https://securepipe.lab/attestations/vuln-summary/v1: '
 PASS: Case 5: image with a CRITICAL vulnerability DENIED at admission
 
 --- Case 6: signed image without any scan summary ---
-image: harbor.lab.local/securepipe/task3-unsigned@sha256:a143a34e8234d93406841888ac14039c973c159636cf995c913c090efc2519a5
+image: harbor.lab.local/securepipe/task3-unsigned@sha256:7cf13d0c48b53894926990f6eb56e45c8234725746de692729871b549f5a0a53
 kubectl output: Error from server: admission webhook "mutate.kyverno.svc-fail" denied the request: 
 
 resource Pod/securepipe-app/task3-noscan was blocked due to the following policies 
