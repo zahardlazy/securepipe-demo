@@ -12,9 +12,11 @@
 #   4. stops the Windows OpenSSH Server if it runs (port 22 belongs to WSL)
 #   5. in Ubuntu: systemd, openssh-server, machine 1's public key for root
 #   6. scheduled task that keeps Ubuntu running after logon (no window to keep open)
-#   7. prints, and copies to the clipboard, the one line to paste on machine 1
-# Nothing secret is received or printed: ServerKey is a public key.
-param([Parameter(Mandatory = $true)][string]$ServerKey)
+#   7. proves itself to machine 1: writes HMAC(Code, SSH host key fingerprint) to
+#      /root/.securepipe-hello; machine 1 (invite.sh or the Nodes page) scans the LAN,
+#      finds this PC and joins it with no further action here
+# ServerKey is a public key; Code is a one-time random value from the invite.
+param([Parameter(Mandatory = $true)][string]$ServerKey, [string]$Code = '')
 $ErrorActionPreference = 'Stop'
 $Distro = 'Ubuntu-24.04'
 $WslGuid = '{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}'   # fixed id of WSL in the Hyper-V firewall
@@ -35,6 +37,7 @@ function B64([string]$s) { [Convert]::ToBase64String([Text.Encoding]::ASCII.GetB
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $admin) { Fail 'open PowerShell with "Run as administrator" and paste the line again' }
 if ($env:PROCESSOR_ARCHITECTURE -ne 'AMD64') { Fail 'machine 2 must be x64 (amd64); k3s for this lab is amd64 only' }
+if ($Code -and $Code -notmatch '^[0-9a-f]{32}$') { Fail 'Code must be the 32 hex characters from the invite line' }
 if ($ServerKey -notmatch '^ssh-ed25519 [A-Za-z0-9+/=]+( [\w.@-]+)?$') { Fail 'ServerKey must be one ssh-ed25519 public key line' }
 
 # --- 1. WSL and Ubuntu --------------------------------------------------------
@@ -128,17 +131,28 @@ Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Se
 if ((Get-ScheduledTask -TaskName $TaskName).State -ne 'Running') { Start-ScheduledTask -TaskName $TaskName }
 Step "task '$TaskName' keeps $Distro running after every logon"
 
-# --- 7. hand-off line for machine 1 ---------------------------------------------------------
+# --- 7. hand-off to machine 1 -------------------------------------------------------------
 $route = Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue | Sort-Object RouteMetric, InterfaceMetric | Select-Object -First 1
 if (-not $route) { Fail 'no default route: connect this PC to the same Wi-Fi as machine 1' }
 $ip = (Get-NetIPAddress -AddressFamily IPv4 -InterfaceIndex $route.InterfaceIndex | Select-Object -First 1).IPAddress
 $seen = Invoke-WslRoot 'ip -4 -o addr | awk ''{print $4}'' | cut -d/ -f1'
 if ($seen -notcontains $ip) { Fail "Ubuntu does not see $($ip): mirrored networking is not active (needs Windows 11 22H2 or newer)" }
 $fp = (Invoke-WslRoot "ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub | awk '{print `$2}'") | Select-Object -First 1
-$line = "cd ~/securepipe-demo/onprem && HOSTKEY=$fp bash multihost/add-node.sh ssh root@$ip && bash multihost/verify-node.sh"
-try { Set-Clipboard -Value $line } catch { }
 Write-Host ''
-Write-Host '[machine 2] READY. On machine 1 (Ubuntu / WSL bash) paste this line (already in the clipboard):' -ForegroundColor Green
-Write-Host ''
-Write-Host $line
+if ($Code) {
+    Invoke-WslRoot @'
+set -e
+code=$(echo "$1" | base64 -d)
+fp=$(ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub | awk '{print $2}')
+umask 077; printf %s "$fp" | openssl dgst -sha256 -hmac "$code" | awk '{print $NF}' > /root/.securepipe-hello
+'@ @((B64 $Code)) | Out-Null
+    Write-Host "[machine 2] READY ($ip). Machine 1 finds this PC by itself and joins it: nothing else to do here." -ForegroundColor Green
+    Write-Host '[machine 2] You can close this window. Progress shows on machine 1.' -ForegroundColor Green
+} else {
+    $line = "cd ~/securepipe-demo/onprem && HOSTKEY=$fp bash multihost/add-node.sh ssh root@$ip && bash multihost/verify-node.sh"
+    try { Set-Clipboard -Value $line } catch { }
+    Write-Host '[machine 2] READY. On machine 1 (Ubuntu / WSL bash) paste this line (already in the clipboard):' -ForegroundColor Green
+    Write-Host ''
+    Write-Host $line
+}
 Write-Host ''

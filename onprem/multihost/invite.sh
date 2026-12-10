@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
-# onprem/multihost/invite.sh - machine 1: print the one line that turns a Windows PC
-# into machine 2.
+# onprem/multihost/invite.sh - machine 1: add a Windows PC to the lab with one paste.
 #
-#   bash onprem/multihost/invite.sh
+#   bash onprem/multihost/invite.sh          print the line, then wait and join by itself
+#   bash onprem/multihost/invite.sh --json   print {"line","code","commit"} only (Nodes page)
 #
-# The printed line goes into an Administrator PowerShell on machine 2. It downloads
+# The printed line goes into an Administrator PowerShell on the new PC. It downloads
 # join-windows.ps1 from GitHub at the commit pinned here, refuses to run it if the
-# SHA-256 differs, and passes machine 1's SSH public key. When it finishes, machine 2
-# prints the line to paste back here (add-node.sh + verify-node.sh).
+# SHA-256 differs, and passes machine 1's SSH public key plus a one-time code. The
+# PC prepares WSL and SSH, then proves itself with the code; this script finds it on
+# the LAN (find-node.sh), joins it (add-node.sh) and checks it (verify-node.sh).
+# Nothing has to be typed or pasted back on machine 1.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(git -C "$HERE" rev-parse --show-toplevel)
@@ -15,6 +17,7 @@ REL=onprem/multihost/join-windows.ps1
 BRANCH=${BRANCH:-onprem/shift}
 KEY=$HOME/.ssh/securepipe_node2
 die() { printf '[invite] ERROR: %s\n' "$*" >&2; exit 1; }
+mode=${1:-wait}
 
 [ -s "$KEY" ] || { ssh-keygen -q -t ed25519 -N '' -C securepipe-machine1 -f "$KEY"; echo "[invite] created SSH key $KEY" >&2; }
 
@@ -29,13 +32,21 @@ fi
 slug=$(git -C "$REPO" remote get-url origin | sed -E 's#^(https://github.com/|git@github.com:)##; s#\.git$##')
 url="https://raw.githubusercontent.com/$slug/$commit/$REL"
 pub=$(cut -d' ' -f1,2 "$KEY.pub")
+code=$(python3 -c 'import secrets; print(secrets.token_hex(16))')
+line="Set-ExecutionPolicy -Scope Process Bypass -Force; \$f=\"\$env:TEMP\\securepipe-join.ps1\"; Invoke-WebRequest -UseBasicParsing '$url' -OutFile \$f; if ((Get-FileHash \$f -Algorithm SHA256).Hash -ne '${sum^^}') { throw 'checksum mismatch: not running' }; & \$f -ServerKey '$pub' -Code '$code'"
+
+if [ "$mode" = --json ]; then
+    python3 -c 'import json,sys; print(json.dumps({"line": sys.argv[1], "code": sys.argv[2], "commit": sys.argv[3]}))' "$line" "$code" "$commit"
+    exit 0
+fi
 
 cat >&2 <<EOF
-[invite] On machine 2: Start -> type PowerShell -> "Run as administrator", paste this ONE line:
+[invite] On the new PC: Start -> type PowerShell -> "Run as administrator", paste this ONE line:
 
 EOF
-printf '%s\n' "Set-ExecutionPolicy -Scope Process Bypass -Force; \$f=\"\$env:TEMP\\securepipe-join.ps1\"; Invoke-WebRequest -UseBasicParsing '$url' -OutFile \$f; if ((Get-FileHash \$f -Algorithm SHA256).Hash -ne '${sum^^}') { throw 'checksum mismatch: not running' }; & \$f -ServerKey '$pub'"
-cat >&2 <<EOF
-
-[invite] machine 2 then prints the line to paste back here (it is also put in its clipboard).
-EOF
+printf '%s\n\n' "$line"
+echo "[invite] waiting here; nothing to paste back. Ctrl+C to stop." >&2
+found=$(bash "$HERE/find-node.sh" "$code" "${WAIT_SECONDS:-1800}" | awk '/^FOUND/ {print $2}')
+[ -n "$found" ] || die "the new PC did not show up"
+bash "$HERE/add-node.sh" ssh "root@$found"
+bash "$HERE/verify-node.sh"
