@@ -1,5 +1,30 @@
 # SecurePipe — Kịch bản demo 8-10 phút (cho giảng viên)
 
+## Kịch bản chính (2026-12-11): một câu chuyện, thao tác ở terminal, quan sát ở GUI
+
+Video dự phòng đi đúng các bước này: `onprem/tmp/video/securepipe-demo.mp4` (mở được khi không có mạng).
+Quay lại, theo thứ tự: `bash onprem/demo/video/record.sh build`, `attack`, `aws`, `join` (điều kiện trước mỗi đoạn ghi ở đầu file đó), sau đó `python3 onprem/demo/video/restore.py` để về bản 1.0.
+
+**Một lệnh cho cả buổi: `onprem/demo.sh`.** Mỗi bước gõ một số. Lệnh thật được in ra trước khi chạy (ai gõ, gõ gì), kết quả in ngay bên dưới, kèm dòng vàng "LOOK AT THE CONSOLE" nói cần nhìn gì trên GUI. Bước nào sai thì dừng và in dấu ✘ màu đỏ.
+
+Màn hình: terminal bên trái (phóng to chữ bằng Ctrl +), console http://127.0.0.1:18095 bên phải (zoom trình duyệt 125%).
+
+| Lệnh | Chuyện gì xảy ra | Nhìn trên GUI | Thời gian |
+|---|---|---|---|
+| `onprem/demo.sh check` | Kiểm tra trước: console, app bản 1.0, không còn sự cố mở, không có pipeline đang chạy, có khóa AWS | | 2 s |
+| `onprem/demo.sh 1` | dev1 thêm `django==1.11.0`, commit, `git push -o merge_request.create` | Overview: ai gửi, commit nào, đang ở bước nào; dừng ở Gate; bấm bước đỏ → *View log* | 2-3' |
+| `onprem/demo.sh 2` | dev1 bỏ django, push; reviewer1 duyệt (`demo/review.py approve`); pipeline `main` build, ký, deploy; `curl` thấy 1.1 | Build, Sign, Deploy xanh dần; Images: chữ ký, SBOM, provenance | 8-10' |
+| `onprem/demo.sh 3` | Kẻ tấn công có mật khẩu kho bị lộ: `docker push` (kho nhận), `kubectl set image` (cluster từ chối) | Open incidents: sự cố mới, image nào, vì sao | 1' |
+| `onprem/demo.sh 4` | Người vận hành `demo/incident.py respond`; kẻ tấn công push lại và bị từ chối | Sự cố chuyển *Resolved*, ai xử lý, sau bao lâu | 1' |
+| `onprem/demo.sh 5` | AWS: chạy image đã ký, từ chối image không ký, rồi cho ngủ (hết tính tiền theo giờ). Nếu AWS đang ngủ, tự đánh thức (cần bấm duyệt 1 lần trên GitHub) | Kết quả in ở terminal | 2' (thêm ~6' nếu phải đánh thức) |
+| `onprem/demo.sh reset` | Đóng merge request và sự cố còn mở, phát hành lại bản 1.0 | | ~10' |
+
+Không cần `aws login`: khóa riêng `securepipe-key` (user IAM `securepipe-lab-operator`, chỉ có quyền cho phần demo) đã nằm trong `~/.aws/credentials`. Tạo lại: `onprem/aws/operator/make-key.sh`.
+
+Khi demo trực tiếp: bước 2 mất 8-10 phút vì pipeline thật; nói phần thiết kế trong lúc chờ hoặc chiếu video dự phòng.
+
+---
+
 **Cả buổi demo chạy trên một trang duy nhất: portal SecurePipe http://localhost:7007**
 (Red Hat Developer Hub). Không gõ lệnh, không đăng nhập GitLab/Harbor/Vault/Headlamp, không mở tab khác.
 Mỗi thao tác là một ô trong **Self-service**: bấm **Choose → Create**. Trang hiện từng bước xanh dần theo

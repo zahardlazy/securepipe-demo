@@ -91,8 +91,12 @@ if docker ps -a --format '{{.Names}}' | grep -q '^k3d-securepipe-server-0$'; the
     "$KUBECTL" delete pod -A --field-selector=status.phase!=Running --wait=false >/dev/null 2>&1 || true
     sleep 10
     printf 'waiting for nodes: '
-    "$KUBECTL" wait --for=condition=Ready node --all --timeout=180s >/dev/null
+    # only the nodes of this machine: machine 2 (sp-node-*) may be switched off
+    LOCAL_NODES=$("$KUBECTL" get node -o name | grep '^node/k3d-')
+    # shellcheck disable=SC2086
+    "$KUBECTL" wait --for=condition=Ready $LOCAL_NODES --timeout=180s >/dev/null
     echo ready
+    "$KUBECTL" get node --no-headers | awk '$1 !~ /^k3d-/ && $2 ~ /NotReady/ {print "note: " $1 " is NotReady (other machine off?)"}'
     # Pods on a worker that was killed can keep phase=Running with STATUS
     # Unknown, which the field selector above misses. Now that the nodes are
     # back, remove those too so their controllers create fresh ones.
@@ -112,6 +116,22 @@ if docker ps -a --format '{{.Names}}' | grep -q '^k3d-securepipe-server-0$'; the
     echo "k3d cluster securepipe is up (kyverno pods Ready, reports refreshed)"
 else
     echo "k3d cluster securepipe not found - skipping (create it with onprem/scripts/task1-k3d.sh)"
+fi
+
+# The portal (with its join service) and the read-only GUIs it links to die with every
+# WSL restart; bring them back too. Needs the first-time setup: portal/portal.sh up.
+if [ -d "$HOME/rhdh-local" ]; then
+    bash demo/start-gui.sh || echo "WARN: Headlamp / Policy Reporter / app links are down, portal operations unaffected" >&2
+    bash portal/portal.sh up || echo "WARN: the portal is down, the platform is unaffected" >&2
+fi
+
+# Operations console (http://127.0.0.1:18095) and metrics (Grafana, http://localhost:3000).
+# First-time setup: console/start.sh start, monitoring/monitoring.sh up.
+if [ -f "$HOME/.securepipe-console/env" ]; then
+    bash console/start.sh start || echo "WARN: the operations console is down, the platform is unaffected" >&2
+fi
+if [ -d "$HOME/.securepipe-monitoring" ]; then
+    bash monitoring/monitoring.sh up || echo "WARN: the metrics dashboard is down, the platform is unaffected" >&2
 fi
 
 echo "lab stack is up and healthy"

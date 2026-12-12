@@ -10,7 +10,7 @@ bash ~/securepipe-demo/onprem/portal/portal.sh status
 bash ~/securepipe-demo/onprem/portal/portal.sh down    # dừng, giữ dữ liệu
 ```
 
-Mở **http://localhost:7007** trên trình duyệt Windows và bấm **Enter** (Guest). Phải dùng `localhost`:
+Mở **http://localhost:7007** trên trình duyệt Windows, bấm **Sign In** và đăng nhập bằng tài khoản GitLab của lab. Phải dùng `localhost`:
 mở bằng `127.0.0.1` thì CSP chặn script của plugin và các tab không hiện.
 
 ## Có gì, lấy từ đâu
@@ -24,6 +24,20 @@ mở bằng `127.0.0.1` thì CSP chặn script của plugin và các tab không 
 | Thêm máy, kiểm tra máy 2 | **Self-service → Thêm máy vào lab / Kiểm tra máy 2** | scaffolder + `roadiehq http-request` gọi join service qua proxy |
 | Tiến độ thêm máy | Chuông 🔔 / **Notifications** | notifications + signals (catalog RHDH 2.1) |
 | Harbor, Vault, Kyverno, DefectDojo, GitLab Runner, K3s | **Catalog Graph**, trang **System securepipe** | thực thể catalog + link sang UI gốc (không có plugin RHDH chính thức cho Harbor/DefectDojo/Vault) |
+
+## Đăng nhập và phân quyền
+
+- Chỉ đăng nhập bằng GitLab. Không có Guest. Ứng dụng OAuth do `gitlab-oauth.sh` tạo một lần (scope `read_user`); client id và secret nằm ở `~/secrets/gitlab-oauth-portal-*` (600).
+- User và nhóm `securepipe` được nhập từ GitLab mỗi 15 phút. Tài khoản GitLab khớp với user trong portal theo id số, không theo tên.
+
+| Vai trò | Ai | Được làm |
+|---|---|---|
+| portal-admin | `root` | mọi thứ, gồm thêm máy và sửa vai trò (trang RBAC) |
+| portal-operator | thành viên nhóm GitLab `securepipe` (`dev1`, `reviewer1`) | xem và chạy các thao tác, trừ thêm máy |
+| portal-viewer | user GitLab khác | chỉ xem |
+
+- Sửa quyền: `rbac/rbac-policy.csv` (tự nạp lại) và `permission.rbac` trong `app-config.local.yaml`.
+- Join service kiểm tra chữ ký token của portal (`portal_identity.py`): chỉ nhận thao tác do portal chạy thay một user đã đăng nhập; gọi thẳng vào proxy bị từ chối. Ai chạy thao tác nào được ghi vào `~/.securepipe-join.log`.
 
 ## An toàn
 

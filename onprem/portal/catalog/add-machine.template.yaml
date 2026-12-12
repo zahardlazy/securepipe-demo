@@ -2,25 +2,25 @@ apiVersion: scaffolder.backstage.io/v1beta3
 kind: Template
 metadata:
   name: add-machine
-  title: Thêm máy vào lab
-  description: Tạo lời mời một lần. Dán 1 dòng trên máy mới (Windows hoặc Linux); máy 1 tự tìm, nối WireGuard + VLAN 200, cho vào K3s và kiểm tra 5 mục. Tiến độ hiện ở chuông thông báo.
+  title: Add a machine to the lab
+  description: Creates a one-time invite. Paste one line on the new machine (Windows or Linux); machine 1 finds it, connects WireGuard + VLAN 200, joins it to K3s and runs 5 checks. Progress shows in the notification bell.
   tags: [multihost, k3s]
 spec:
-  owner: group:default/securepipe-team
+  owner: group:default/securepipe
   type: machine
   parameters:
-    - title: Máy mới
+    - title: New machine
       required: [os]
       properties:
         os:
-          title: Hệ điều hành của máy mới
+          title: Operating system of the new machine
           type: string
           enum: [windows, linux]
-          enumNames: ["Windows 11 (PowerShell Administrator)", "Linux Ubuntu/Debian/Fedora/RHEL (terminal có sudo)"]
+          enumNames: ["Windows 11 (PowerShell Administrator)", "Linux Ubuntu/Debian/Fedora/RHEL (terminal with sudo)"]
           default: windows
   steps:
     - id: join
-      name: Tạo lời mời và bắt đầu chờ máy mới
+      name: Create invite and wait for the new machine
       action: http:backstage:request
       input:
         method: POST
@@ -29,43 +29,43 @@ spec:
           content-type: application/json
   output:
     text:
-      - title: Dán dòng này trên máy mới
+      - title: Paste this line on the new machine
         content: |
-          {% if parameters.os == 'windows' %}**Windows**: Start → PowerShell → *Run as administrator*, dán:
+          {% if parameters.os == 'windows' %}**Windows**: Start → PowerShell → *Run as administrator*, paste:
 
           ```
           ${{ steps.join.output.body.line }}
           ```
-          {% else %}**Linux**: mở terminal (user có sudo), dán:
+          {% else %}**Linux**: open a terminal (user with sudo), paste:
 
           ```
           ${{ steps.join.output.body.line_linux }}
           ```
           {% endif %}
-          Không phải làm gì thêm. Máy 1 tự tìm máy mới trong mạng LAN (mã mời một lần), nối vào cụm và chạy 5 kiểm tra; mỗi bước báo ở chuông 🔔 góc trên. Máy hiện ở **Catalog → Resource → machine** khi xong.
+          Nothing else to do. Machine 1 finds the new machine on the LAN (one-time invite code), joins it to the cluster and runs 5 checks; each stage is reported in the 🔔 bell. The machine appears under **Catalog → Resource → machine** when done.
     links:
-      - title: Danh sách máy
+      - title: Machines
         url: /catalog?filters[kind]=resource&filters[type]=machine
 ---
 apiVersion: scaffolder.backstage.io/v1beta3
 kind: Template
 metadata:
   name: verify-machines
-  title: Kiểm tra máy 2
-  description: Chạy lại 5 kiểm tra (node Ready, pod trên máy 2, truy cập chéo, image chưa ký và tag trỏ lại bị Kyverno chặn). Kết quả ở chuông thông báo.
+  title: Check machine 2
+  description: Re-runs the 5 checks (node Ready, pod on machine 2, cross-machine access, Kyverno rejects unsigned images and repointed tags). Results go to the notification bell.
   tags: [multihost, kyverno]
 spec:
-  owner: group:default/securepipe-team
+  owner: group:default/securepipe
   type: machine
   parameters: []
   steps:
     - id: verify
-      name: Bắt đầu kiểm tra
+      name: Start checks
       action: http:backstage:request
       input:
         method: POST
         path: /proxy/securepipe-join/api/verify
   output:
     links:
-      - title: Danh sách máy
+      - title: Machines
         url: /catalog?filters[kind]=resource&filters[type]=machine

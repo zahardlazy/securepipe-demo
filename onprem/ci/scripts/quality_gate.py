@@ -6,25 +6,25 @@ Security Quality Gate — SecurePipe Sprint 2, Week 3 (Mlo Tay).
 Task (Fri 16/10): "Integrate Security Quality Gate logic (Critical -> fail)".
 Task (Thu 15/10): "Tune Quality Gate severity thresholds".
 
-Gia tri tra ve (exit code):
-  0 = PASS  — khong co finding vuot nguong chan
-  1 = FAIL  — co finding Critical (Trivy) hoac finding SAST ERROR chua duoc
-              chap nhan trong docs/accepted-findings.json
+Exit code:
+  0 = PASS  — no finding above the blocking threshold
+  1 = FAIL  — a Critical finding (Trivy), or a SAST ERROR finding that is not
+              accepted in docs/accepted-findings.json
 
-Nguong (chi tiet + ly do: docs/quality-gate.md):
+Thresholds (details and reasons: docs/quality-gate.md).
 
-Cach dung:
+Usage:
   python3 quality_gate.py \
       --trivy   trivy-results.json \
       --semgrep semgrep-results.json \
       --baseline docs/accepted-findings.json
 
-Luu y:
-  - Trivy chay voi --trivyignore .trivyignore trong workflow truoc khi ghi
-    JSON, nen nhung CVE da duoc chap nhan KHONG con xuat hien o day.
-  - Semgrep KHONG che finding theo duong dan source (nguyen tac cua repo:
-    finding phai nhin thay duoc). Nen Semgrep ERROR finding chi duoc phep
-    "song" neu fingerprint cua no co trong baseline kem ly do.
+Notes:
+  - Trivy runs with --trivyignore .trivyignore before it writes the JSON, so
+    CVEs that were accepted do NOT appear here.
+  - Semgrep does NOT hide findings by source path (repository rule: findings
+    stay visible). A Semgrep ERROR finding may only pass if its fingerprint is
+    in the baseline, with a reason.
 """
 
 import argparse
@@ -33,12 +33,12 @@ import sys
 from datetime import date
 
 # ---------------------------------------------------------------------------
-# NGUONG CHAT LUONG — ban sao phai khop voi docs/quality-gate.md
+# QUALITY THRESHOLDS — must match docs/quality-gate.md
 # ---------------------------------------------------------------------------
-TRIVY_FAIL = {"CRITICAL"}          # chan build
-TRIVY_WARN = {"HIGH"}              # canh bao, khong chan
-SEMGREP_FAIL = {"ERROR"}           # chan build neu KHONG co trong baseline
-SEMGREP_WARN = set()               # WARNING/INFO: chi bao cao
+TRIVY_FAIL = {"CRITICAL"}          # blocks the build
+TRIVY_WARN = {"HIGH"}              # warning, does not block
+SEMGREP_FAIL = {"ERROR"}           # blocks the build unless in the baseline
+SEMGREP_WARN = set()               # WARNING/INFO: reported only
 
 HEADER = r"""
 ============================================================
@@ -52,10 +52,10 @@ def load_json(path):
         with open(path, encoding="utf-8") as fh:
             return json.load(fh)
     except FileNotFoundError:
-        print(f"::error::Khong doc duoc {path} — gate khong the danh gia (fail-closed).")
+        print(f"::error::Cannot read {path} — the gate cannot decide (fail-closed).")
         sys.exit(1)
     except json.JSONDecodeError as exc:
-        print(f"::error::{path} khong phai JSON hop le: {exc}")
+        print(f"::error::{path} is not valid JSON: {exc}")
         sys.exit(1)
 
 
@@ -87,7 +87,7 @@ def parse_semgrep(data):
 
 
 def fingerprint(finding):
-    """Dinh dang fingerprint: <path>:<rule>:<line> — giong he thong .gitleaksignore."""
+    """Fingerprint format: <path>:<rule>:<line> — the same idea as .gitleaksignore."""
     return "{}:{}:{}".format(finding["path"], finding["rule"], finding["line"])
 
 
@@ -98,7 +98,7 @@ def load_baseline(path):
 
 
 def review_overdue(entry):
-    """Bao cao entry baseline den han review (khong chan build)."""
+    """Report baseline entries past their review date (does not block the build)."""
     try:
         return date.today() > date.fromisoformat(entry.get("review_by", "9999-12-31"))
     except ValueError:
@@ -113,9 +113,9 @@ def main():
     args = ap.parse_args()
 
     print(HEADER)
-    print("Nguong: Trivy {} = CHAN | Trivy {} = canh bao".format(
+    print("Thresholds: Trivy {} = BLOCK | Trivy {} = warning".format(
         "/".join(sorted(TRIVY_FAIL)), "/".join(sorted(TRIVY_WARN)) or "-"))
-    print("        Semgrep {} = CHAN neu ngoai baseline | WARNING/INFO = bao cao\n".format(
+    print("            Semgrep {} = BLOCK unless in the baseline | WARNING/INFO = report\n".format(
         "/".join(sorted(SEMGREP_FAIL))))
 
     violations = []
@@ -127,25 +127,25 @@ def main():
     trivy_fail = [f for f in trivy if f["severity"] in TRIVY_FAIL]
     trivy_warn = [f for f in trivy if f["severity"] in TRIVY_WARN]
 
-    print("[1] Trivy SCA — {} finding (sau khi ap dung .trivyignore)".format(len(trivy)))
+    print("[1] Trivy SCA — {} findings (after .trivyignore)".format(len(trivy)))
     for sev in ("CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN"):
         count = sum(1 for f in trivy if f["severity"] == sev)
         if count:
             print("    {:<9} : {}".format(sev, count))
     for f in trivy_fail:
-        print("::error::TRIVY CHAN — {} ({}) {}".format(f["id"], f["pkg"], f["severity"]))
+        print("::error::TRIVY BLOCK — {} ({}) {}".format(f["id"], f["pkg"], f["severity"]))
         violations.append("Trivy {} ({})".format(f["id"], f["pkg"]))
     for f in trivy_warn:
-        print("::warning::Trivy HIGH — {} ({}): khong chan, xu ly truoc khi Sprint review".format(
+        print("::warning::Trivy HIGH — {} ({}): not blocking, fix before the Sprint review".format(
             f["id"], f["pkg"]))
 
     # ------------------------------------------------------------------
-    # 2. Semgrep (SAST) — ERROR ngoai baseline -> fail
+    # 2. Semgrep (SAST) — ERROR outside the baseline -> fail
     # ------------------------------------------------------------------
     semgrep_data = load_json(args.semgrep)
     semgrep_errors = semgrep_data.get("errors") or []
     if semgrep_errors:
-        print("::error::SEMGREP CHAN — scanner bao {} loi parse; gate fail-closed".format(len(semgrep_errors)))
+        print("::error::SEMGREP BLOCK — the scanner reported {} parse errors; gate fails closed".format(len(semgrep_errors)))
         violations.append("Semgrep parse errors ({})".format(len(semgrep_errors)))
     semgrep = parse_semgrep(semgrep_data)
     baseline = load_baseline(args.baseline)
@@ -160,29 +160,29 @@ def main():
         else:
             blocking.append(f)
 
-    print("\n[2] Semgrep SAST — {} finding ERROR / {} WARNING".format(
+    print("\n[2] Semgrep SAST — {} ERROR / {} WARNING findings".format(
         len(semgrep_fail), len(semgrep_warn)))
-    print("    Da chap nhan trong baseline: {} (van hien trong scan — theo nguyen tac 'finding phai nhin thay')".format(len(accepted)))
+    print("    Accepted in the baseline: {} (still shown in the scan — findings stay visible)".format(len(accepted)))
     for fp, entry in accepted:
-        note = " — QUEN REVIEW (qua han {})".format(entry["review_by"]) if review_overdue(entry) else ""
+        note = " — REVIEW OVERDUE (due {})".format(entry["review_by"]) if review_overdue(entry) else ""
         print("    [accepted] {}{}".format(fp, note))
         if note:
-            print("::warning::Baseline entry qua han review: {}".format(fp))
+            print("::warning::Baseline entry past its review date: {}".format(fp))
     for f in blocking:
-        print("::error::SEMGREP CHAN — {} (dong {})".format(fingerprint(f), f["line"]))
+        print("::error::SEMGREP BLOCK — {} (line {})".format(fingerprint(f), f["line"]))
         violations.append("Semgrep {} ({}:{})".format(f["rule"], f["path"], f["line"]))
 
     # ------------------------------------------------------------------
-    # 3. Ket luan
+    # 3. Decision
     # ------------------------------------------------------------------
     print("\n" + "=" * 60)
     if violations:
-        print("QUALITY GATE: FAIL — {} vi pham".format(len(violations)))
+        print("QUALITY GATE: FAIL — {} violations".format(len(violations)))
         for v in violations:
             print("  - {}".format(v))
-        print("Xu ly: sua code, hoac triage vao docs/accepted-findings.json / .trivyignore kem ly do.")
+        print("Fix: change the code, or triage into docs/accepted-findings.json / .trivyignore with a reason.")
         sys.exit(1)
-    print("QUALITY GATE: PASS — khong co finding Critical chua duoc giai thich.")
+    print("QUALITY GATE: PASS — no unexplained Critical finding.")
     sys.exit(0)
 
 

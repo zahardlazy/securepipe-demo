@@ -492,3 +492,95 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
   - deploy `nginx:1.27`: blocked by restrict-image-registries;
   - verify with the image field left empty: 4 checks valid;
   - verify `task3-unsigned`: 4 checks invalid.
+- 2026-12-10, portal clean-up (not committed):
+  - SecurePipe logo (`portal/securepipe-logo.svg`, passed as `SECUREPIPE_LOGO`).
+  - Hidden: APIs, Docs, Learning Paths, catalog import, and the scaffolder Editor/Actions/Templating Extensions tabs.
+  - Home shows only templates and catalog entities.
+  - Verify: open localhost:7007; Playwright showed Guest is asked once per browser and then remembered.
+- 2026-12-10, portal acceptance round (not committed, waiting for owner review):
+  - Auto sign-in, no Guest screen: index template patched from the pinned image plus `portal/app-overrides/securepipe-autologin.js`.
+  - SecurePipe name, icon and red theme; no "Red Hat" or "Developer Hub" text on Home, Catalog, Thao tác, entity, Notifications or Catalog Graph (Playwright text check).
+  - Plugins disabled: extensions (Administration) and adoption-insights. Header app launcher, help and starred are hidden. Sidebar "Thao tác" added.
+  - Big headings in results: PASS/FAIL and ALLOW/DENY.
+  - Incident operations in `lab_actions.py`: attack, alerts, quarantine, recover.
+  - GUI-only run recorded to `onprem/tmp/video/securepipe-incident-demo.webm` (3:25, gitignored).
+  - Not fixable by config: the task page breadcrumb shows the task UUID. The scaffolder's task route hard-codes `entry:{label:taskId}`.
+- 2026-12-10, portal switched to English (not committed):
+  - Translated: templates (generator now in repo: `portal/gen_operations.py`), catalog entities, the add-machine template, sidebar ("Operations"), and backend result and notification text (`lab_actions.py`, `multihost/nodes-ui/server.py`).
+  - Playwright scan of 13 pages found no Vietnamese text.
+  - Backup video re-recorded in English: `onprem/tmp/video/securepipe-incident-demo.webm` (3:28, 1920x1080, recorded at viewport size then scaled; the first takes filled only a quarter of the frame).
+- 2026-12-11, portal sign-in with GitLab and roles (not committed, waiting for owner review):
+  - Guest provider and the auto-login script removed; `signInPage: gitlab`; OAuth application "SecurePipe Portal" created by `portal/gitlab-oauth.sh` (credentials in `~/secrets/gitlab-oauth-portal-*`).
+  - Users root, dev1, reviewer1 and group securepipe imported from GitLab. Roles: `portal/rbac/rbac-policy.csv` and `permission.rbac` in `app-config.local.yaml`.
+  - Proxy `/securepipe-join` was open without sign-in; now the join service verifies the portal's token (`portal/portal_identity.py`, `tests/test_portal_identity.py`).
+  - Verified: guest endpoint 404, catalog and proxy without sign-in 401, sign-in button leads to the GitLab login page. NOT verified: a complete sign-in and the role matrix with real accounts (the owner types the passwords).
+  - Startup: `up.sh` and `scripts/task1-k3d-agents.sh` waited for machine 2 and failed when it is off; they now wait only for this machine's nodes. `up.sh` also starts the portal and the linked GUIs.
+  - Cause of "Harbor is down after a restart": containers lose the race for harbor-log; `up.sh` repairs it, but `securepipe-lab.service` is disabled, so nothing runs `up.sh` at boot.
+  - Tests: demo-verify all pass, demo-kyverno 6/6.
+  - Pipeline 205 on main: 15/15 success. Fixed `up.sh` ran to the end with machine 2 off.
+  - `securepipe-lab.service` is still disabled: the agent's attempt to enable it (root) was blocked by the app's permission check. After a restart run `up.sh` by hand, or enable the unit as root.
+  - Sign-in uses a full-page redirect instead of a pop-up (`enableExperimentalRedirectFlow: true`). Verified: the button leads to the GitLab login page in the same tab. NOT verified: the way back after the password.
+- 2026-12-11, operations console (not committed, waiting for owner review):
+  - New `onprem/monitoring/`: Grafana 12.3.1, Prometheus 3.5.0, blackbox exporter 0.27.0; http://localhost:3000. Start: `monitoring/monitoring.sh up` (also called by `up.sh`; `down.sh` stops it).
+  - Layout follows GitLab's security dashboard (viewed on docs.gitlab.com) and Grafana's dashboard guidance. Dashboard 10620 (GitLab CI) was viewed and not used; Kyverno's official dashboard mostly queries the newer policy types, while this lab uses ClusterPolicy.
+  - Data is read live from GitLab, Harbor, the K3s API, Kyverno metrics and health probes. DefectDojo is not connected: only its admin token exists, which is more than a viewer needs.
+  - K3s access: ServiceAccount `securepipe-monitoring/monitoring`, read-only, no Secrets. State and tokens: `~/.securepipe-monitoring` (700), `~/secrets/grafana-admin-password`.
+  - Sign-in: GitLab OAuth application "SecurePipe Operations", members of group securepipe only; root is Admin, others Viewer.
+  - Verify: `python3 monitoring/check_dashboards.py` runs every panel query: 13/13 pass. Open incidents (14) and pass rate (82.6 %) match the GitLab API.
+  - Verified: without sign-in the API returns 401 and the home page leads to GitLab. NOT verified: a complete sign-in, `up.sh`/`down.sh` with the new lines.
+- 2026-12-11, operations console rebuilt from the Flow Monitor (not committed, waiting for owner review):
+  - New `onprem/console/` at http://127.0.0.1:18095, a copy of `onprem/dashboard` rebuilt with Primer (`@primer/react` 38.49.0, GitHub's design system). The Flow Monitor on 18092 was not changed and still runs.
+  - Layout follows GitLab and GitHub as viewed on screen: sidebar, breadcrumbs, list, detail, log with a metadata column. It keeps the timeline, system map, delivery figures and per-service facts, and adds full logs (jobs, containers, pods), pipeline history, incidents and images.
+  - Wrong states fixed there: K3s is a warning, not down, when only a joined machine is off; SonarQube and the image scanner report their containers; `commit-signature` and `sonarqube` jobs have nodes; vulnerabilities come from the running image.
+  - Access added: Role `securepipe-console-logs` (`pods/log` in `kyverno` and `securepipe-app`) for the existing `dashboard-ro` ServiceAccount; new read-only Vault token, as the old one was already invalid (sign and KV reads: 403). Credentials: `~/.securepipe-console/env` (0600).
+  - `up.sh` starts it, `down.sh` stops it; the portal entity links to it. These lines were only syntax-checked.
+  - Verify: `cd onprem/console && .venv/bin/python -m backend.test_logs`; browser click-through passed: 15/15 job logs, 31/31 container and pod logs, search, filters, download, map, both themes, 900 px width.
+  - Limits: no sign-in (127.0.0.1 only); DefectDojo findings not shown (no read-only role); log masking is by pattern.
+  - Grafana on localhost:3000 is now the metrics view; a complete GitLab sign-in there was seen working.
+
+## 2026-12-11 (evening): console look, demo video of the real process
+
+- **Console (`onprem/console`, 18095)**: layout, colours and font follow GitLab, single-value panels follow Grafana. New: search (`/`), failure reason on Overview, incident timeline with who acted and after how long. Dark by default. The old dashboard (18092) is unchanged.
+- **Log viewer fix**: a failed job sometimes opened with the first error outside the window (2 of 8 tries), because the box changed size after the jump. It now holds the place until the reader scrolls. 21 of 21 tries correct after the fix.
+- **Demo video**: `onprem/demo/video/record.sh` -> `onprem/tmp/video/securepipe-demo.mp4` (1920x1080, 3 min 58 s, not in git). Real commands in real shells, then the console. Pipeline waits are sped up and marked "Tua nhanh".
+  Run of 22:31: #212 stopped at quality-gate (4 critical in django 1.11.0), #213 passed, MR !36 approved and merged by reviewer1, #214 released 1.1, unsigned image denied (the kubectl command took 0.2 s), incident #28 reported after 12 s and resolved after 39 s, second push refused with 401, application answered 80 of 80 requests.
+  The 39 s is a scripted response without thinking time. The report time depends on the one-minute timer (12 s and 28 s in two runs). `incident.py respond` acts with the root token, so GitLab and the console show "by root".
+- **Failed attempts**: (1), (2) the first click did not reach the console, because the page layer and the drawn pointer covered it; filming every frame also slowed pipeline #206 to 9 min 35 s. (3) complete, but the terminal cut off its last lines. (4) is the delivered one.
+- **Test data**: 14 test incidents (#13-#26) were closed in GitLab with a note. They can be reopened.
+- **Verify**: `onprem/tmp/mon/t.js` 40 of 40; `cd onprem/console && .venv/bin/python -m backend.test_logs`. After a recording, `python3 onprem/demo/video/restore.py` releases version 1.0 again.
+
+## 2026-12-12 (night): new slides, full stop and start, measurements, AWS admission hook
+
+- **Slides**: new deck `onprem/tmp/deck/SecurePipe-C1NE10-Defense-v7.pptx` (not in git), 22 slides and 2 appendix slides after the course guide. Contents list, section menu, Contents / Previous / Next buttons. Every link target checked by script (269 links, 0 wrong); exported with PowerPoint and checked for text overflow. Roles: 4 members x 4 project phases, one job each, from the Project Plan and the commit history.
+- **Measured** (`tests/measure_admission.py 20`): 20 of 20 unsigned images denied, 0 of 20 signed images denied by mistake, a signed pod takes 2.3 s longer than an unchecked one (median; an earlier run gave 3.1 s). The first version opened one GitLab incident per round; those test incidents (#29 and later) were closed with a note, and the script now uses one pod name.
+- **Stop and start**: `down.sh` (66 s) and `up.sh` of this branch run for real on the main checkout's folder. Found: a portal failure stopped `up.sh` before the console and Grafana were started, and `portal/setup.sh` did not find the dashboard settings from a worktree. Both fixed; second run of `up.sh` ended with "lab stack is up and healthy" and 11 of 12 pages answered 200 (`sonarqube.lab.local` has no name entry in WSL; `test_sonarqube.sh` passes).
+- **Tests**: all non-root tests pass, `demo-kyverno.sh` 6 of 6. `test_cluster_workers.sh` failed only because machine 2 is off; it now counts this machine's nodes. NOT run: the four VLAN and pfSense tests, they need root. `securepipe-vlan.service` is inactive and disabled, so the containers are not attached to the VLANs at the moment.
+- **Kyverno**: the 768Mi limit of the reports controller is now in `scripts/task2-kyverno-setup.sh`.
+- **AWS admission hook** (`onprem/aws/admission`, commands `up`, `deploy`, `fake` of `scripts/aws-demo.sh`): an ECS deployment hook (PRE_SCALE_UP) checks the same four proofs as Kyverno before a task starts. `tests/test_aws_admission.mjs`: 10 of 10, including the real signed image in Harbor. NOT yet run on AWS: needs `aws login`.
+- **Console**: heavier text weights.
+- **Video, takes 1 and 2**: `demo/video/record.sh` now records in three takes (`build`, `attack`, `aws`) and joins them, so one failed check does not cost the whole recording. Parts 1 to 4 are recorded: pipelines #218 (failed at quality-gate), #219, #220; attack blocked in 0.2 s, reported after 33 s, resolved after 79 s (incident #75), application answered 115 of 115 requests. Two stopped takes left incidents #73 and #74, both resolved with `incident.py respond`.
+- **AWS admission hook, run for real (Sydney, 12 December)**: `aws-demo.sh up`, approved by the project owner in the `production` environment (run 48823108362). ECS accepts the PRE_SCALE_UP hook on a ROLLING service. Two faults found and fixed: the hook's role needs `ecs:DescribeServiceRevisions` on the service as well, and a revision lists its images only after a task has started, so the hook reads the task definition (`ecs:DescribeTaskDefinition`). Both faults made it refuse, not allow. Also found: the GitHub workflow ended green although ECS had rolled back; `aws-demo.sh` now checks the final state of the deployment itself.
+  - Signed image 1.0 and 1.1: `ALLOW`, deployment SUCCESSFUL, HTTP 200.
+  - Unsigned image: `DENY: no valid signature, SBOM, provenance, scan summary`, ROLLBACK_SUCCESSFUL after 3 s, 0 tasks requested, the application stayed on its version.
+  - After the recording `aws-demo.sh sleep`: no task, no load balancer, no NAT gateway, no elastic IP. Credits left: US$119.6.
+- **Video**: `onprem/tmp/video/securepipe-demo.mp4` (not in git), 5 min 13 s, five parts, AWS included. Slides rebuilt with it: goal G6 is met, slide 15 shows the AWS result, first limit is now "everything depends on one computer".
+
+### 2026-12-12 — console: Live step no longer claims a run it did not deploy
+- What: `console/frontend/src/pages/Overview.jsx` — the Live step after Deploy shows the app's health only when `deploy-securepipe` succeeded in that run; otherwise a grey "skipped" icon and "Old version kept · N/N ready" (or "Waiting for deploy" while the run is going). Dashed connector before Live, because it is the running app, not a pipeline stage. Sub-labels under stage names use a new dimmer colour `--fgColor-subtle` at 12 px (`theme.css`, `console.css`); skipped stages read "Skipped".
+- Result: `npm run build` OK; Overview on 18095 renders for the latest (passed) run with a tick on Live. The failed-run case was checked in code only, not seen on screen (latest run is green).
+- Checked: repo `zahardlazy/securepipe-demo` is PUBLIC (`gh repo view`), repo and `tree/onprem/shift` return HTTP 200; slide 22 note corrected.
+
+## 2026-12-12 — AWS operator key, demo runner, full demo rehearsal
+- **AWS operator key.** `onprem/aws/operator/make-key.sh` (Terraform, admin profile `securepipe`) created IAM user `securepipe-lab-operator` with policy `run-aws-demo` (ap-southeast-2 only; IAM writes limited to `role/securepipe-lab-*`). The key goes straight into profile `securepipe-key`, never printed. `onprem/scripts/aws-demo.sh` uses that profile by default, so no `aws login` is needed. Verified with the key only: `aws-demo.sh status`, `sleep` and `hook` returned 0. `up` and `fake` were not run with it.
+- **Demo runner.** `onprem/demo.sh check|1|2|3|4|5|reset` runs the five demo steps, prints each real command and a "LOOK AT THE CONSOLE" hint.
+- **Full rehearsal:** `demo.sh 1 && 2 && 3 && 4 && reset` → ALL PASSED. Step 1 stopped at the quality gate (pipeline #223). Step 2: MR pipeline green, 1.1 live and signed. Step 3: unsigned push to Harbor accepted, `kubectl set image` denied by Kyverno ("no matching signatures"), incident #76 opened 42 s later. Step 4: stolen robot password refused after respond. Reset: app back to 1.0, no incidents, no running pipelines.
+- **Console:** Overview "Latest pipeline" Live step now shows a tick only when `deploy-securepipe` succeeded in that run; otherwise "Old version kept" or "Waiting for deploy". Verify: open http://127.0.0.1:18095 during a running or failed pipeline.
+
+## 2026-12-12 — English video text, English gate log, document set v1.8
+- **Video in English**: `demo/video/record.js` and `stage.html` translated; bottom bar rebuilt so the caption (centred, white) sits apart from the part names (thin strip on top, current part in amber). Step names shortened so the labels fit.
+- **Quality gate log in English**: `ci/scripts/quality_gate.py` messages translated; logic and the `QUALITY GATE: PASS|FAIL` line the console parses are unchanged. Sample run: django 1.11.0 CRITICAL still blocks (exit 1). Delivered to the lab GitLab main through MR !44 (pipeline #232, 6/6), merged by reviewer1, main pipeline #233 15/15 (359 s), app back to 1.0.
+- **Take 1 re-recorded**: #234 stopped at quality-gate (English log), #235 passed, MR !45 merged, #236 released 1.1.
+- **Document set v1.8** (`onprem/tmp/v1.8/`, not in git): built by `make_v18.py` from v1.7. Content brought to 12/12: second machine, operations console, Grafana, portal, incident response, AWS PRE_SCALE_UP hook, measured admission figures; FR-17..19, flows 13-15, D10-D11, TC-25..28; Phuc's role (application, SBOM, from commit history); "admission control on AWS" removed from out of scope. Logos (Simple Icons 16.40.0, CNCF artwork, Sigstore, Semgrep, DefectDojo, Gitleaks, Syft repos, Wikimedia for AWS) in tool tables and list items. Word updated contents and table lists and exported PDFs; merged file `final/C1NE.10-SecurePipe-Documents-v1.8.pdf`, 105 pages, with bookmarks. Text check: no "Version 1.7", no "admission control on AWS".
+- **Takes 2 and 3 re-recorded, video joined**: attack take: fake image blocked in 0.3 s, incident #77 reported after 15 s, resolved after 50 s, app answered 85/85. AWS take: `aws-demo.sh deploy` ALLOW for sha256:cfab0730…, version 1.1 on the ALB; `aws-demo.sh fake` DENY, ROLLBACK_SUCCESSFUL, app still 1.1. `record.sh join` -> `tmp/video/securepipe-demo.mp4`, 322 s, 1920x1080.
+- **Fault in `aws-demo.sh up` found and fixed**: the hook stays attached while asleep, and `up` ran `terraform apply` (new digest + load balancer) before copying the image and its proofs to ECR. The hook refused it (log 04:30:55Z "DENY … no valid signature") and ECS rolled back to the revision without the load balancer, so the ALB gave 503 although GitHub run 48931290291 (#10) ended green. Fix: `up` copies the image first when the ECR repository exists; new `wake` command (copy, apply, wait for the deployment, check the ALB) brings the service back without a GitHub run. Verify: `aws-demo.sh wake` -> `/health {"status":"ok"}`, `/ {"version":"1.1"}`. Note: editing the script from Windows dropped its exec bit (first AWS take showed "Permission denied"); restored with `chmod +x`.
+- **Back to 1.0 and AWS asleep**: `aws-demo.sh sleep` -> "asleep: no Fargate task, no load balancer". First `restore.py` run stopped with HTTP 400 from GitLab (body not captured, cause not established; no MR or branch was left open). Rerun: MR !46, pipeline #237 success, merged by reviewer1 (d806930d), main pipeline #238 success, app answers version 1.0.

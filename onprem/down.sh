@@ -2,6 +2,8 @@
 # onprem/down.sh - stop all compose services and the k3d cluster (volumes and data are kept).
 set -euo pipefail
 cd "$(dirname "$0")"
+[ ! -f "$HOME/.securepipe-console/env" ] || bash console/start.sh stop
+[ ! -d "$HOME/.securepipe-monitoring" ] || bash monitoring/monitoring.sh down
 docker compose --env-file .env -f compose/compose.yaml down
 if [ -f sonarqube/.env ] && [ -f sonarqube/compose.yaml ]; then
     docker compose --project-directory "$PWD/sonarqube" --env-file sonarqube/.env -f sonarqube/compose.yaml down

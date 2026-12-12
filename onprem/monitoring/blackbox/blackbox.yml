@@ -1,0 +1,16 @@
+modules:
+  https:
+    prober: http
+    timeout: 8s
+    http:
+      valid_status_codes: [200, 301, 302]
+      follow_redirects: true
+      preferred_ip_protocol: ip4
+      tls_config: {ca_file: /run/ca-bundle.pem}
+  k3s:
+    prober: http
+    timeout: 8s
+    http:
+      valid_status_codes: [200, 401]   # answering is enough; no credentials are sent
+      preferred_ip_protocol: ip4
+      tls_config: {ca_file: /run/ca-bundle.pem}

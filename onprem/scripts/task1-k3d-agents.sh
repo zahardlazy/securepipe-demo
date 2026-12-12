@@ -39,5 +39,7 @@ if ! wait_stable "${AGENTS[@]}"; then
         echo "$container stable"
     done
 fi
-kubectl wait --for=condition=Ready node --all --timeout=180s
+# only this machine's nodes: machine 2 (sp-node-*) may be switched off
+# shellcheck disable=SC2046
+kubectl wait --for=condition=Ready $(kubectl get node -o name | grep '^node/k3d-') --timeout=180s
 kubectl get nodes -o wide

@@ -1,0 +1,12 @@
+p, role:default/portal-operator, catalog-entity, read, allow
+p, role:default/portal-operator, catalog.entity.refresh, update, allow
+p, role:default/portal-operator, catalog.location.read, read, allow
+p, role:default/portal-operator, scaffolder-template, read, allow
+p, role:default/portal-operator, scaffolder-action, use, allow
+p, role:default/portal-operator, scaffolder.task.create, create, allow
+p, role:default/portal-operator, scaffolder.task.read, read, allow
+p, role:default/portal-operator, scaffolder.task.cancel, use, allow
+p, role:default/portal-operator, kubernetes.clusters.read, read, allow
+p, role:default/portal-operator, kubernetes.resources.read, read, allow
+p, role:default/portal-operator, scorecard.metric.read, read, allow
+g, group:default/securepipe, role:default/portal-operator

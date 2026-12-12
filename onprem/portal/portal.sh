@@ -32,7 +32,7 @@ case "${1:-up}" in
             sleep 5
         done
         [ "$(docker inspect -f '{{.State.Health.Status}}' rhdh)" = healthy ] || { docker logs --tail 40 rhdh; exit 1; }
-        say "READY: http://localhost:7007  (Enter as Guest)"
+        say "READY: http://localhost:7007  (sign in with a GitLab account)"
         ;;
     down)
         docker compose --project-directory "$RHDH" stop

@@ -1,4 +1,4 @@
-"""SecurePipe operations behind the portal's Self-service templates (pipeline, deploy, verify, checks).
+"""SecurePipe operations behind the portal's Operations templates (pipeline, deploy, verify, checks).
 
 Mounted by onprem/multihost/nodes-ui/server.py under /api/demo/ (same token, same
 proxy). Every result is built from a real script run or a real API answer; the
@@ -51,12 +51,12 @@ SCRIPTS = {
     "kyverno": "demo-kyverno.sh",
 }
 CASES = {
-    "1": ("Image đã ký, đúng digest từ pipeline", "ALLOW"),
-    "2": ("Image KHÔNG ký, đẩy tay lên Harbor", "DENY"),
-    "3": ("Trỏ lại tag CI sang digest khác", "DENY"),
-    "4": ("Image từ docker.io (ngoài registry lab)", "DENY"),
-    "5": ("Image đã ký nhưng còn CVE CRITICAL", "DENY"),
-    "6": ("Image đã ký nhưng không có attestation quét", "DENY"),
+    "1": ("Signed image, pipeline digest", "ALLOW"),
+    "2": ("Unsigned image pushed by hand to Harbor", "DENY"),
+    "3": ("CI tag repointed to another digest", "DENY"),
+    "4": ("Image from docker.io (outside the lab registry)", "DENY"),
+    "5": ("Signed image with a CRITICAL CVE", "DENY"),
+    "6": ("Signed image without a scan attestation", "DENY"),
 }
 REASON = re.compile(r"(no matching signatures|validation error: [^.]+\.|attestation checks failed|"
                     r"verifiedCount: \d+, requiredCount: \d+|configured as immutable|admitted and Running)")
@@ -145,8 +145,8 @@ def case_reason(lines):
     for l in lines:
         m = POLICY_MSG.match(l)
         if m and "attestation checks failed" in m.group(1):
-            return (f"Kyverno `{policy}`: attestation vuln-summary đã ký nhưng không qua điều kiện "
-                    "`critical == 0` (image còn CVE CRITICAL)")
+            return (f"Kyverno `{policy}`: signed vuln-summary attestation fails the condition "
+                    "`critical == 0` (image has a CRITICAL CVE)")
         if m:
             msg = re.sub(r"^.*?keys: ", "", m.group(1))
             msg = re.sub(r"^validation failure: validation error: ", "", msg)
@@ -156,7 +156,7 @@ def case_reason(lines):
         if "configured as immutable" in l:
             return "Harbor: " + l.strip().split("'", 1)[-1].replace("' configured", " configured")[:150]
         if "admitted and Running" in l:
-            return "Kyverno cho qua: chữ ký + attestation hợp lệ, pod Running"
+            return "Admitted by Kyverno: valid signature and attestations, pod Running"
     return ""
 
 
@@ -171,7 +171,7 @@ def wait_case(jid, n, timeout):
     title, expected = CASES.get(n, (f"Case {n}", ""))
     reason = case_reason(lines)
     if not verdict:
-        return 504, {"markdown": f"Case {n}: chưa có kết quả", "ok": False}
+        return 504, {"markdown": f"Case {n}: no result yet", "ok": False}
     ok = verdict.startswith("PASS")
     shown = expected if ok else ("DENY" if expected == "ALLOW" else "ALLOW")
     icon = "✅ ALLOW" if shown == "ALLOW" else "🛑 DENY"
@@ -188,11 +188,18 @@ def script_result(jid, timeout):
     md = "\n".join(("- ✅ " if c.strip().startswith("PASS") else "- ❌ ") + c.split(":", 1)[-1].strip() for c in checks)
     if run.scene == "kyverno":
         rows = [wait_case(jid, n, 1)[1].get("markdown", "") for n in CASES]
-        md = ("| # | Thử triển khai | Kết quả | Lý do (từ Kyverno / Harbor) |\n|---|---|---|---|\n"
+        md = ("| # | Deployment attempt | Result | Reason (from Kyverno / Harbor) |\n|---|---|---|---|\n"
               + "\n".join(r for r in rows if r.startswith("|")))
     tail = "\n".join(run.lines[-15:])
     ok = run.rc == 0 and not any(c.strip().startswith("FAIL") for c in checks)
-    return (200 if ok else 500), {"ok": ok, "rc": run.rc, "markdown": md or "(không có dòng PASS/FAIL)",
+    npass = sum(c.strip().startswith("PASS") for c in checks)
+    if run.scene == "kyverno":
+        allow = sum("ALLOW" in r for r in rows if r.startswith("|"))
+        deny = sum("DENY" in r for r in rows if r.startswith("|"))
+        md = f"# ✅ ALLOW: {allow}  ·  🛑 DENY: {deny}\n\n" + md
+    elif checks:
+        md = (f"# ✅ PASS  {npass}/{len(checks)}" if ok else f"# ❌ FAIL  {npass}/{len(checks)} passed") + "\n\n" + md
+    return (200 if ok else 500), {"ok": ok, "rc": run.rc, "markdown": md or "(no PASS/FAIL lines)",
                                   "tail": tail, "seconds": round(time.time() - run.started)}
 
 
@@ -222,7 +229,7 @@ def pipeline_job(pid, name, timeout):
             break
         time.sleep(3)
     if not job:
-        return 404, {"markdown": f"`{name}`: không có trong pipeline #{pid}", "ok": False}
+        return 404, {"markdown": f"`{name}`: not in pipeline #{pid}", "ok": False}
     trace = ""
     try:
         req = urllib.request.Request(f"{GITLAB}/jobs/{job['id']}/trace", headers={"PRIVATE-TOKEN": env_file("GITLAB_TOKEN")})
@@ -253,7 +260,9 @@ def pipeline_summary(pid):
         if j:
             icon = {"success": "✅", "failed": "❌", "skipped": "⏭️"}.get(j["status"], "⏳")
             rows.append(f"| {j['stage']} | {name} | {icon} {j['status']} | {round(j.get('duration') or 0)} s |")
-    md = "| Stage | Job | Kết quả | Thời gian |\n|---|---|---|---|\n" + "\n".join(rows)
+    bad = [r.split("|")[2].strip() for r in rows if "❌" in r]
+    head = (f"# ❌ FAIL at {', '.join(bad)}" if bad else f"# ✅ PASS  {len(rows)}/{len(rows)} job") + "\n\n"
+    md = head + "| Stage | Job | Result | Duration |\n|---|---|---|---|\n" + "\n".join(rows)
     digest = image_digest()
     if digest:
         md += "\n\n" + harbor_md(digest) + "\n\n" + pod_md(digest)
@@ -268,10 +277,10 @@ def image_digest():
     return m.group(1) if m else None
 
 
-PRED = {"https://sigstore.dev/cosign/sign/v1": "Chữ ký Cosign (khóa Vault transit)",
+PRED = {"https://sigstore.dev/cosign/sign/v1": "Cosign signature (Vault transit key)",
         "https://cyclonedx.org/bom": "SBOM CycloneDX (Syft)",
         "https://slsa.dev/provenance/v1": "Provenance SLSA v1",
-        "https://securepipe.lab/attestations/vuln-summary/v1": "Tóm tắt lỗ hổng (Trivy) đã ký"}
+        "https://securepipe.lab/attestations/vuln-summary/v1": "Signed vulnerability summary (Trivy)"}
 
 
 def harbor_md(digest):
@@ -280,13 +289,13 @@ def harbor_md(digest):
     art = http(f"{HARBOR}/api/v2.0/projects/securepipe/repositories/app/artifacts/{digest}?with_tag=true&with_scan_overview=true",
                headers={"Authorization": auth})
     found = {m.get("annotations", {}).get("dev.sigstore.bundle.predicateType"): m["digest"] for m in refs.get("manifests", [])}
-    rows = [f"| {label} | {'✅ có' if p in found else '❌ thiếu'} | `{found.get(p, '')[:19]}` |" for p, label in PRED.items()]
+    rows = [f"| {label} | {'✅ present' if p in found else '❌ missing'} | `{found.get(p, '')[:19]}` |" for p, label in PRED.items()]
     scan = next(iter((art.get("scan_overview") or {}).values()), {})
     summ = (scan.get("summary") or {}).get("summary", {})
     tags = ", ".join(t["name"] for t in art.get("tags") or [])
     return (f"**Harbor** `harbor.lab.local/securepipe/app@{digest[:19]}…` (tag {tags})\n\n"
-            "| Gắn theo digest (OCI referrers) | Trạng thái | Digest |\n|---|---|---|\n" + "\n".join(rows)
-            + f"\n\nHarbor quét (Trivy): Critical {summ.get('Critical', 0)} · High {summ.get('High', 0)} · "
+            "| Attached to digest (OCI referrers) | Status | Digest |\n|---|---|---|\n" + "\n".join(rows)
+            + f"\n\nHarbor scan (Trivy): Critical {summ.get('Critical', 0)} · High {summ.get('High', 0)} · "
               f"Medium {summ.get('Medium', 0)} · Low {summ.get('Low', 0)}")
 
 
@@ -299,8 +308,8 @@ def pod_md(digest):
         if line.strip():
             name, node, iid, ready = (line.split() + ["", "", "", ""])[:4]
             same = DIGEST.search(iid) and DIGEST.search(iid).group(1) == digest
-            rows.append(f"| {name} | {node} | {'✅ trùng' if same else '❌ khác'} | {ready} |")
-    return ("**K3s** (pod đang chạy dùng đúng digest vừa ký?)\n\n| Pod | Node | Digest so với Harbor | Ready |\n|---|---|---|---|\n"
+            rows.append(f"| {name} | {node} | {'✅ match' if same else '❌ differs'} | {ready} |")
+    return ("**K3s** (do running pods use the signed digest?)\n\n| Pod | Node | Digest vs Harbor | Ready |\n|---|---|---|---|\n"
             + "\n".join(rows))
 
 
@@ -315,13 +324,13 @@ def vault_md():
     except Exception:
         pass
     pol = "\n".join(l for l in pol.splitlines() if l.strip() and not l.strip().startswith("#"))
-    return ("**Vault** · khóa ký nằm trong Vault, CI không bao giờ thấy khóa riêng\n\n"
-            f"| Khóa transit `cosign` | |\n|---|---|\n| Loại | {key['type']} |\n| Số phiên bản | {key['latest_version']} |\n"
-            f"| Cho xuất khóa riêng | {'có' if key.get('exportable') else 'KHÔNG'} |\n| Cho xóa | {'có' if key.get('deletion_allowed') else 'KHÔNG'} |\n"
-            + (f"| Token CI (JWT role gitlab-ci) | TTL {role.get('token_ttl')} s; chỉ cấp khi "
+    return ("**Vault** · the signing key stays in Vault; CI never sees the private key\n\n"
+            f"| Transit key `cosign` | |\n|---|---|\n| Type | {key['type']} |\n| Versions | {key['latest_version']} |\n"
+            f"| Private key exportable | {'yes' if key.get('exportable') else 'NO'} |\n| Deletion allowed | {'yes' if key.get('deletion_allowed') else 'NO'} |\n"
+            + (f"| Token CI (JWT role gitlab-ci) | TTL {role.get('token_ttl')} s; issued only when "
                + ", ".join(f"{k} = {'/'.join(v) if isinstance(v, list) else v}" for k, v in (role.get('bound_claims') or {}).items())
                + " |\n" if role else "")
-            + f"\nPolicy `gitlab-ci` (toàn bộ quyền của CI):\n\n```hcl\n{pol}\n```")
+            + f"\nPolicy `gitlab-ci` (everything CI may do):\n\n```hcl\n{pol}\n```")
 
 
 def dojo_md():
@@ -333,10 +342,10 @@ def dojo_md():
         counts = {s: http(f"{DOJO}/findings/?active=true&duplicate=false&severity={s}&limit=1", headers=h)["count"]
                   for s in ["Critical", "High", "Medium", "Low"]}
         dup = http(f"{DOJO}/findings/?duplicate=true&limit=1", headers=h)["count"]
-        return ("**DefectDojo** (Semgrep + Trivy từ CI, đã khử trùng lặp)\n\n| Critical | High | Medium | Low | Trùng đã gộp |\n|---|---|---|---|---|\n"
+        return ("**DefectDojo** (Semgrep + Trivy from CI, deduplicated)\n\n| Critical | High | Medium | Low | Duplicates merged |\n|---|---|---|---|---|\n"
                 f"| {counts['Critical']} | {counts['High']} | {counts['Medium']} | {counts['Low']} | {dup} |")
     except Exception as exc:
-        return f"**DefectDojo**: không đọc được ({type(exc).__name__})"
+        return f"**DefectDojo**: unreadable ({type(exc).__name__})"
 
 
 def policy_md():
@@ -348,12 +357,12 @@ def policy_md():
                            "jsonpath={range .items[*]}{.metadata.name} {.spec.validationFailureAction}{.spec.rules[0].validate.failureAction}{.spec.rules[0].verifyImages[0].failureAction}{'\\n'}{end}"],
                           capture_output=True, text=True, timeout=20).stdout
     rows = "\n".join(f"| {l.split()[0]} | {' '.join(l.split()[1:]) or 'Enforce'} |" for l in pols.splitlines() if l.strip())
-    return (f"**Kyverno** · PolicyReports: {p} pass, {f} fail\n\n| ClusterPolicy | Chế độ |\n|---|---|\n{rows}")
+    return (f"**Kyverno** · PolicyReports: {p} pass, {f} fail\n\n| ClusterPolicy | Mode |\n|---|---|\n{rows}")
 
 
 def evidence():
     d = image_digest()
-    parts = [harbor_md(d), pod_md(d)] if d else ["(không đọc được digest của deployment)"]
+    parts = [harbor_md(d), pod_md(d)] if d else ["(cannot read the deployment digest)"]
     parts += [vault_md(), dojo_md(), policy_md()]
     return 200, {"markdown": "\n\n---\n\n".join(parts), "digest": d}
 
@@ -380,7 +389,7 @@ def handle(method, path, query):
         if method == "GET" and parts == ["evidence"]:
             return evidence()
     except Exception as exc:
-        return 502, {"error": f"{type(exc).__name__}: {str(exc)[:300]}", "markdown": f"❌ lỗi: {type(exc).__name__}"}
+        return 502, {"error": f"{type(exc).__name__}: {str(exc)[:300]}", "markdown": f"❌ error: {type(exc).__name__}"}
     return None
 
 
@@ -415,7 +424,7 @@ def harbor_digest(image):
 def verify_image(image):
     img = resolve_image(image)
     if not img:
-        return 400, {"markdown": "❌ Tên image không hợp lệ"}
+        return 400, {"markdown": "❌ Invalid image reference"}
     project, repo, digest = harbor_digest(img)
     ref = f"harbor.lab.local/{project}/{repo}@{digest}" if digest else img
     tok = (SECRETS / "vault-root-token").read_text().strip()
@@ -430,19 +439,19 @@ def verify_image(image):
         pub = Path(tmp) / "cosign.pub"
         pub.write_text(subprocess.run([COSIGN, "public-key", "--key", "hashivault://cosign"], env=env,
                                       capture_output=True, text=True, timeout=60).stdout)
-        checks = [("Chữ ký Cosign (khóa trong Vault transit)", [COSIGN, "verify", "--key", "hashivault://cosign", "--insecure-ignore-tlog", ref]),
-                  ("SBOM CycloneDX (attestation đã ký)", [COSIGN, "verify-attestation", "--key", str(pub), "--insecure-ignore-tlog", "--type", "cyclonedx", ref]),
-                  ("Provenance SLSA v1 (attestation đã ký)", [COSIGN, "verify-attestation", "--key", str(pub), "--insecure-ignore-tlog", "--type", "slsaprovenance1", ref]),
-                  ("Kết quả quét lỗ hổng (attestation đã ký)", [COSIGN, "verify-attestation", "--key", str(pub), "--insecure-ignore-tlog", "--type", "https://securepipe.lab/attestations/vuln-summary/v1", ref])]
+        checks = [("Cosign signature (key in Vault transit)", [COSIGN, "verify", "--key", "hashivault://cosign", "--insecure-ignore-tlog", ref]),
+                  ("CycloneDX SBOM (signed attestation)", [COSIGN, "verify-attestation", "--key", str(pub), "--insecure-ignore-tlog", "--type", "cyclonedx", ref]),
+                  ("SLSA v1 provenance (signed attestation)", [COSIGN, "verify-attestation", "--key", str(pub), "--insecure-ignore-tlog", "--type", "slsaprovenance1", ref]),
+                  ("Vulnerability scan result (signed attestation)", [COSIGN, "verify-attestation", "--key", str(pub), "--insecure-ignore-tlog", "--type", "https://securepipe.lab/attestations/vuln-summary/v1", ref])]
         rows, all_ok = [], True
         for label, argv in checks:
             r = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=120)
             ok = r.returncode == 0
             all_ok &= ok
             err = "" if ok else clean((r.stderr.strip().splitlines() or [""])[-1])[:150].replace("|", "/")
-            rows.append(f"| {label} | {'✅ hợp lệ' if ok else '❌ không hợp lệ'} | {err} |")
-    md = (f"### {'✅ Image hợp lệ: đã ký và đủ attestation' if all_ok else '🛑 Image KHÔNG hợp lệ'}\n\n`{ref}`\n\n"
-          "| Kiểm tra (cosign) | Kết quả | Chi tiết |\n|---|---|---|\n" + "\n".join(rows))
+            rows.append(f"| {label} | {'✅ valid' if ok else '❌ invalid'} | {err} |")
+    md = (f"# {'✅ PASS: signed, with SBOM, provenance and scan result' if all_ok else '❌ FAIL: verification failed'}\n\n`{ref}`\n\n"
+          "| Check (cosign) | Result | Detail |\n|---|---|---|\n" + "\n".join(rows))
     if digest and project == "securepipe" and repo == "app":
         md += "\n\n" + harbor_md(digest) + "\n\n" + pod_md(digest)
     return 200, {"ok": all_ok, "markdown": md, "image": ref}
@@ -451,7 +460,7 @@ def verify_image(image):
 def deploy_image(image):
     img = resolve_image(image)
     if not img:
-        return 400, {"markdown": "❌ Tên image không hợp lệ"}
+        return 400, {"markdown": "❌ Invalid image reference"}
     name = f"try-{int(time.time())}"
     pod = {"apiVersion": "v1", "kind": "Pod",
            "metadata": {"name": name, "namespace": "securepipe-app", "labels": {"securepipe.lab/try": "portal"}},
@@ -461,7 +470,7 @@ def deploy_image(image):
         lines = [clean(l) for l in r.stderr.splitlines()]
         reason = case_reason(lines) or next((l for l in lines if l.strip()), "")[:200]
         return 200, {"allowed": False, "markdown":
-                     f"### 🛑 BỊ CHẶN khi vào cụm K3s\n\n`{img}`\n\n**Lý do:** {reason}\n\n```\n" + "\n".join(lines[:12]) + "\n```"}
+                     f"# 🛑 DENY: rejected by Kyverno\n\n`{img}`\n\n**Reason:** {reason}\n\n```\n" + "\n".join(lines[:12]) + "\n```"}
     state, node, iid = "", "", ""
     for _ in range(45):
         q = subprocess.run([KUBECTL, "-n", "securepipe-app", "get", "pod", name, "-o", "json"], capture_output=True, text=True, timeout=20)
@@ -478,8 +487,8 @@ def deploy_image(image):
         time.sleep(2)
     subprocess.run([KUBECTL, "-n", "securepipe-app", "delete", "pod", name, "--wait=false"], capture_output=True, timeout=30)
     return 200, {"allowed": True, "markdown":
-                 f"### ✅ ĐƯỢC CHO QUA: Kyverno chấp nhận, pod đã chạy\n\n`{img}`\n\n| Pod | Node | Trạng thái | imageID |\n|---|---|---|---|\n"
-                 f"| {name} | {node} | {state} | `{iid[-80:]}` |\n\nPod thử đã được xóa sau khi kiểm."}
+                 f"# ✅ ALLOW: admitted by Kyverno\n\n`{img}`\n\n| Pod | Node | State | imageID |\n|---|---|---|---|\n"
+                 f"| {name} | {node} | {state} | `{iid[-80:]}` |\n\nThe test pod was deleted after the check."}
 
 
 def security_overview():
@@ -504,5 +513,185 @@ def handle(method, path, query, body=None):  # noqa: F811  extends the router ab
         if method == "GET" and parts == ["overview"]:
             return security_overview()
     except Exception as exc:
-        return 502, {"error": f"{type(exc).__name__}: {str(exc)[:300]}", "markdown": f"❌ lỗi: {type(exc).__name__}"}
+        return 502, {"error": f"{type(exc).__name__}: {str(exc)[:300]}", "markdown": f"❌ error: {type(exc).__name__}"}
     return _old_handle(method, path, query)
+
+
+# ---------------------------------------------------------------- incident: attack -> detect -> respond -> recover
+INCIDENTS = Path.home() / ".securepipe-incidents.json"
+PORTAL_URL = os.environ.get("PORTAL_URL", "http://127.0.0.1:7007")
+
+
+def _inc_load():
+    try:
+        return json.loads(INCIDENTS.read_text())
+    except Exception:
+        return []
+
+
+def _inc_save(items):
+    INCIDENTS.write_text(json.dumps(items[-20:], indent=1))
+
+
+def _now():
+    return time.strftime("%H:%M:%S")
+
+
+def _bell(title, description, severity="high", link="/create"):
+    tok = os.environ.get("JOIN_TOKEN", "")
+    if not tok:
+        return
+    body = json.dumps({"recipients": {"type": "broadcast"}, "payload": {
+        "title": title, "description": description, "severity": severity, "topic": "securepipe-incident", "link": link}})
+    try:
+        urllib.request.urlopen(urllib.request.Request(PORTAL_URL + "/api/notifications/notifications", data=body.encode(),
+                               method="POST", headers={"Content-Type": "application/json", "Authorization": "Bearer " + tok}),
+                               timeout=5).read()
+    except Exception:
+        pass
+
+
+def _robot_config(tmp):
+    import base64
+    tok = (SECRETS / "vault-root-token").read_text().strip()
+    kv = http(f"{VAULT}/kv/data/ci/harbor", headers={"X-Vault-Token": tok})["data"]["data"]
+    (Path(tmp) / "config.json").write_text(json.dumps({"auths": {"harbor.lab.local": {"auth": base64.b64encode(
+        f"{kv['robot_user']}:{kv['robot_secret']}".encode()).decode()}}}))
+    return kv["robot_user"]
+
+
+def _harbor_admin():
+    import base64
+    pw = (SECRETS / "harbor-admin-password").read_text().strip()
+    return {"Authorization": "Basic " + base64.b64encode(f"admin:{pw}".encode()).decode()}
+
+
+def attack_replace_image():
+    """Red-team step: with the CI robot credential, push a foreign image and point the app at it."""
+    import tempfile
+    t0 = time.time()
+    img = f"harbor.lab.local/securepipe/app-hotfix:{time.strftime('%m%d-%H%M%S')}"
+    with tempfile.TemporaryDirectory() as tmp:
+        robot = _robot_config(tmp)
+        subprocess.run(["docker", "tag", "alpine:3.20", img], check=True, capture_output=True, timeout=30)
+        push = subprocess.run(["docker", "--config", tmp, "push", "-q", img], capture_output=True, text=True, timeout=180)
+        subprocess.run(["docker", "rmi", img], capture_output=True, timeout=30)
+    pushed = push.returncode == 0
+    before = image_digest()
+    r = subprocess.run([KUBECTL, "-n", "securepipe-app", "set", "image", "deployment/securepipe-app", f"app={img}"],
+                       capture_output=True, text=True, timeout=60)
+    t1 = time.time()
+    blocked = r.returncode != 0
+    lines = [clean(l) for l in (r.stderr or r.stdout).splitlines()]
+    reason = (case_reason(lines) or next((l for l in lines if l.strip()), ""))[:220] if blocked else ""
+    inc = {"id": int(t0), "image": img, "robot": robot, "attack_at": t0, "pushed": pushed,
+           "blocked": blocked, "detected_at": t1 if blocked else None, "reason": reason, "running_before": before}
+    items = _inc_load(); items.append(inc); _inc_save(items)
+    if blocked:
+        _bell("🛑 Foreign image deployment blocked", f"{img} rejected by Kyverno at {_now()}: {reason[:120]}", "critical")
+    rows = [f"| 1 | Push a foreign image to Harbor with CI robot `{robot}` | {'✅ pushed' if pushed else '❌ ' + clean(push.stderr)[-120:]} |",
+            f"| 2 | Point deployment securepipe-app at that image | {'🛑 blocked' if blocked else '⚠️ changed'} |"]
+    head = (f"# 🛑 DENY: attack blocked in {t1 - t0:.1f} s" if blocked else "# ⚠️ ALLOW: foreign image reached the cluster")
+    md = (f"{head}\n\n`{img}`\n\n| # | Attacker action | Result |\n|---|---|---|\n" + "\n".join(rows)
+          + (f"\n\n**Reason:** {reason}" if reason else ""))
+    return 200, {"markdown": md, "incident": inc["id"], "blocked": blocked}
+
+
+def detect_alerts():
+    """Blue-team view: what the cluster recorded, and how fast."""
+    items = _inc_load()[-5:]
+    ev = subprocess.run([KUBECTL, "get", "events", "-A", "--field-selector", "reason=PolicyViolation", "-o", "json"],
+                        capture_output=True, text=True, timeout=30)
+    evs = []
+    try:
+        for e in json.loads(ev.stdout)["items"]:
+            ts = e.get("lastTimestamp") or e.get("eventTime") or ""
+            evs.append((ts, e["involvedObject"].get("kind", ""), e["involvedObject"].get("name", ""),
+                        clean(e.get("message", ""))[:140].replace("|", "/")))
+    except Exception:
+        pass
+    evs = sorted(evs, reverse=True)[:6]
+    if not items:
+        return 200, {"markdown": "# ✅ No incidents recorded"}
+    last = items[-1]
+    mttd = (last["detected_at"] - last["attack_at"]) if last.get("detected_at") else None
+    md = (f"# 🚨 {sum(1 for i in items if i.get('blocked'))} foreign-image deployments blocked\n\n"
+          f"## Time to detect (MTTD), latest incident: **{mttd:.1f} s**\n\n" if mttd is not None else "# ⚠️ An incident was not blocked\n\n")
+    md += "| Time | Image | Pushed by | Result | Detected after |\n|---|---|---|---|---|\n"
+    for i in reversed(items):
+        d = f"{i['detected_at'] - i['attack_at']:.1f} s" if i.get("detected_at") else "-"
+        md += (f"| {time.strftime('%H:%M:%S', time.localtime(i['attack_at']))} | `{i['image'].split('/')[-1]}` | {i['robot']} | "
+               f"{'🛑 DENY' if i.get('blocked') else '⚠️ ALLOW'} | {d} |\n")
+    if evs:
+        md += "\n**Kyverno events in the cluster (PolicyViolation):**\n\n| Time (UTC) | Object | Message |\n|---|---|---|\n"
+        md += "\n".join(f"| {t[11:19]} | {k}/{n} | {m} |" for t, k, n, m in evs)
+    return 200, {"markdown": md}
+
+
+def respond_quarantine():
+    """Remove what the attacker pushed and show Harbor's own audit trail for it."""
+    items = _inc_load()
+    open_inc = [i for i in items if not i.get("responded_at")]
+    if not open_inc:
+        return 200, {"markdown": "# ✅ No open incidents"}
+    h = _harbor_admin()
+    rows = []
+    for i in open_inc:
+        repo, tag = i["image"].split("/", 2)[2].split(":")
+        audit = ""
+        try:
+            logs = http(f"{HARBOR}/api/v2.0/projects/securepipe/auditlog-exts?q=operation%3Dcreate%2Cresource%3D~{urllib.parse.quote(repo)}&page_size=50", headers=h)
+            mine = [l for l in logs if l.get("resource") == f"securepipe/{repo}:{tag}" and l.get("operation") == "create"]
+            audit = ", ".join(f"pushed {l['op_time'][11:19]} UTC by {l['username']}" for l in mine[:1])
+        except Exception:
+            pass
+        try:
+            http(f"{HARBOR}/api/v2.0/projects/securepipe/repositories/{urllib.parse.quote(repo, safe='')}/artifacts/{tag}",
+                 headers=h, method="DELETE")
+            ok = "✅ deleted from Harbor"
+        except Exception as exc:
+            ok = "✅ already gone" if "404" in str(exc) else f"❌ {str(exc)[:80]}"
+        i["responded_at"] = time.time()
+        rows.append(f"| `{repo}:{tag}` | {audit or '-'} | {ok} | {i['responded_at'] - i['attack_at']:.0f} s |")
+    _inc_save(items)
+    _bell("✅ Foreign images quarantined", f"{len(rows)} image(s) deleted from Harbor at {_now()}", "normal")
+    md = (f"# ✅ Quarantined {len(rows)} image(s)\n\n| Image | Harbor audit log | Action | Since attack (MTTR) |\n|---|---|---|---|\n"
+          + "\n".join(rows) + "\n\nNext step for the operator: rotate the CI robot secret in Vault (kv/ci/harbor).")
+    return 200, {"markdown": md}
+
+
+def recover_check():
+    """Back to normal: the app still runs the signed digest, and the same attack is refused again."""
+    d = image_digest()
+    st = subprocess.run([KUBECTL, "-n", "securepipe-app", "rollout", "status", "deployment/securepipe-app", "--timeout=60s"],
+                        capture_output=True, text=True, timeout=90)
+    code, ver = verify_image("")
+    again = attack_replace_image()[1]
+    checks = [("Application healthy (rollout)", st.returncode == 0),
+              ("Pods run the signed digest", bool(d)),
+              ("Signature, SBOM and provenance of the running digest are valid", ver.get("ok", False)),
+              ("Repeated attack: still blocked", again.get("blocked", False))]
+    ok = all(c for _, c in checks)
+    respond_quarantine()
+    md = ((f"# ✅ PASS: system back to normal" if ok else "# ❌ FAIL: some checks failed") + "\n\n"
+          + "\n".join(f"- {'✅' if c else '❌'} {n}" for n, c in checks) + f"\n\n`harbor.lab.local/securepipe/app@{d}`")
+    return 200, {"ok": ok, "markdown": md}
+
+
+_old_handle2 = handle
+
+
+def handle(method, path, query, body=None):  # noqa: F811
+    parts = [p for p in path.split("/") if p][2:]
+    try:
+        if method == "POST" and parts == ["incident", "attack"]:
+            return attack_replace_image()
+        if method == "GET" and parts == ["incident", "alerts"]:
+            return detect_alerts()
+        if method == "POST" and parts == ["incident", "respond"]:
+            return respond_quarantine()
+        if method == "POST" and parts == ["incident", "recover"]:
+            return recover_check()
+    except Exception as exc:
+        return 502, {"error": f"{type(exc).__name__}: {str(exc)[:300]}", "markdown": f"# ❌ error: {type(exc).__name__}"}
+    return _old_handle2(method, path, query, body)

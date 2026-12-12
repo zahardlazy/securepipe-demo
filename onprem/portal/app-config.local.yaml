@@ -11,6 +11,39 @@ app:
     - home-page-widget:search/search-bar: false
     - entity-content:techdocs: false
     - entity-content:api-docs/apis: false
+    # demo-clean UI: only what the operations need
+    - page:api-docs: false
+    - page:techdocs: false
+    - page:app/learning-paths: false
+    - page:catalog-import: false
+    - sub-page:scaffolder/editor: false
+    - sub-page:scaffolder/actions: false
+    - sub-page:scaffolder/templating-extensions: false
+    - sidebar-item:app/create:
+        config:
+          title: Operations
+    - gh-component:global-header/app-launcher-dropdown: false
+    - gh-component:global-header/help-dropdown: false
+    - gh-component:global-header/starred-dropdown: false
+    # Self-service in the sidebar, named for what it holds.
+    - page:scaffolder:
+        config:
+          title: Operations
+    - sub-page:scaffolder/templates:
+        config:
+          title: Run
+    - sub-page:scaffolder/tasks:
+        config:
+          title: History
+  branding:
+    theme:
+      light:
+        primaryColor: "#A30000"
+        navigationIndicatorColor: "#C9190B"
+        headerColor1: "#1F1F1F"
+        headerColor2: "#A30000"
+    fullLogo: ${SECUREPIPE_LOGO}
+    fullLogoWidth: 200
 
 backend:
   baseUrl: ${BASE_URL}
@@ -21,6 +54,48 @@ backend:
         options:
           token: ${PORTAL_JOIN_TOKEN}
           subject: securepipe-join-service
+
+# Sign-in with the lab GitLab account. The OAuth application is created by gitlab-oauth.sh.
+signInPage: gitlab
+# full-page redirect to GitLab and back, no pop-up window
+enableExperimentalRedirectFlow: true
+auth:
+  environment: production
+  providers:
+    gitlab:
+      production:
+        clientId: ${GITLAB_OAUTH_CLIENT_ID}
+        clientSecret: ${GITLAB_OAUTH_CLIENT_SECRET}
+        audience: https://gitlab.lab.local
+        callbackUrl: ${BASE_URL}/api/auth/gitlab/handler/frame
+        signIn:
+          resolvers:
+            # numeric GitLab user id, so renaming an account cannot take over another identity
+            - resolver: userIdMatchingUserEntityAnnotation
+
+# Who may do what: rbac/rbac-policy.csv (reloaded on change).
+permission:
+  enabled: true
+  rbac:
+    admin:
+      superUsers:
+        - name: user:default/root
+      users:
+        - name: user:default/root
+    policies-csv-file: /opt/app-root/src/securepipe-rbac/rbac-policy.csv
+    policyFileReload: true
+    pluginsWithPermission: [catalog, scaffolder, permission, kubernetes, scorecard]
+    # every signed-in GitLab user can look, not run
+    defaultPermissions:
+      defaultRole: role:default/portal-viewer
+      basicPermissions:
+        - {permission: catalog-entity, action: read}
+        - {permission: catalog.location.read, action: read}
+        - {permission: scaffolder-template, action: read}
+        - {permission: scaffolder.task.read, action: read}
+        - {permission: kubernetes.clusters.read, action: read}
+        - {permission: kubernetes.resources.read, action: read}
+        - {permission: scorecard.metric.read, action: read}
 
 integrations:
   gitlab:
@@ -54,13 +129,25 @@ proxy:
     /securepipe-join:
       target: ${PORTAL_JOIN_URL}
       changeOrigin: true
-      credentials: dangerously-allow-unauthenticated
+      # The caller's token is passed on; the join service verifies it and accepts only
+      # operations started through the portal (RBAC), never a direct call.
+      credentials: forward
       allowedMethods: [GET, POST]
       headers:
         X-SecurePipe: "1"
         X-SecurePipe-Token: ${PORTAL_JOIN_TOKEN}
 
 catalog:
+  providers:
+    gitlab:
+      orgProvider:
+        host: gitlab.lab.local
+        orgEnabled: true
+        group: securepipe
+        schedule:
+          frequency: {minutes: 15}
+          timeout: {minutes: 3}
+          initialDelay: {seconds: 5}
   rules:
     - allow: [Component, System, API, Resource, Location, Domain, Group, User, Template]
   locations:
@@ -76,3 +163,15 @@ catalog:
         - allow: [Template]
     - type: file
       target: /opt/app-root/src/securepipe-catalog/generated/machines.yaml
+
+# Home: only the lab's operations and components, no RHDH onboarding.
+homepage:
+  defaultWidgets:
+    - id: rhdh-template-section
+      ref: rhdh-template-section
+      props:
+        title: Operations
+    - id: rhdh-entity-section
+      ref: rhdh-entity-section
+      props:
+        title: Lab components

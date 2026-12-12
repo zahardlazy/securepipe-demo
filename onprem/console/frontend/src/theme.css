@@ -1,0 +1,98 @@
+/* Look of the console: GitLab's published colours, type and spacing on top of the Primer components. */
+@font-face { font-family: "GitLab Sans"; font-weight: 100 900; font-display: swap; src: url("@gitlab/fonts/gitlab-sans/GitLabSans.woff2") format("woff2"); }
+@font-face { font-family: "GitLab Mono"; font-weight: 100 900; font-display: swap; src: url("@gitlab/fonts/gitlab-mono/GitLabMono.woff2") format("woff2"); }
+
+[data-color-mode][data-light-theme][data-dark-theme] {
+  --base-text-weight-normal: 460; --base-text-weight-medium: 560; --base-text-weight-semibold: 660;
+  --fontStack-sansSerif: "GitLab Sans", "Segoe UI", system-ui, sans-serif; --fontStack-monospace: "GitLab Mono", "Cascadia Mono", monospace;
+  --borderRadius-medium: 8px; --borderRadius-large: 12px; --brand: #fb8017;
+}
+[data-color-mode="dark"][data-light-theme][data-dark-theme] {
+  --chrome: #050506; --card: #28272d; --selected: #3a383f; --field: rgb(255 255 255 / .08); --field-line: rgb(255 255 255 / .16);
+  --bgColor-default: #18171d; --bgColor-muted: #28272d; --bgColor-inset: #050506; --overlay-bgColor: #28272d; --overlay-borderColor: #4c4b51;
+  --borderColor-default: #3a383f; --borderColor-muted: #3a383f; --borderColor-emphasis: #737278;
+  --fgColor-default: #ececef; --fgColor-muted: #bfbfc3; --fgColor-subtle: #8e8e96; --fgColor-accent: #9dc8f2; --heading: #fff;
+  --fgColor-success: #35b597; --fgColor-danger: #fc7988; --fgColor-attention: #f7b951; --fgColor-severe: #fb8017;
+  --bgColor-success-muted: #0a2b28; --bgColor-danger-muted: #3b1a22; --bgColor-attention-muted: #38230f; --bgColor-accent-muted: #1f3166;
+  --borderColor-success-muted: #075048; --borderColor-danger-muted: #891c2f; --borderColor-attention-muted: #7d2d0e; --borderColor-accent-muted: #254581; --borderColor-accent-emphasis: #64a7e9;
+  --ok: #35b597; --ok-on: #003c36; --bad: #fc7988; --bad-on: #641925; --info: #64a7e9; --info-on: #1f3166; --warn: #fb8017; --warn-on: #4d1d09; --none: #a4a3a8; --none-on: #28272d;
+  --button-default-bgColor-rest: #3a383f; --button-default-bgColor-hover: #4c4b51; --button-default-bgColor-active: #4c4b51; --button-default-borderColor-rest: transparent; --button-default-borderColor-hover: transparent;
+  --button-primary-bgColor-rest: #ececef; --button-primary-bgColor-hover: #fff; --button-primary-fgColor-rest: #18171d; --button-primary-iconColor-rest: #18171d; --button-primary-borderColor-rest: transparent; --button-primary-borderColor-hover: transparent;
+  --controlTrack-bgColor-rest: #28272d; --controlTrack-borderColor-rest: #4c4b51; --controlKnob-bgColor-rest: #4c4b51; --controlKnob-borderColor-checked: transparent;
+  --button-default-bgColor-disabled: #28272d; --control-transparent-bgColor-hover: #3a383f; --buttonCounter-default-bgColor-rest: #18171d; --control-bgColor-rest: #28272d; --control-borderColor-rest: #4c4b51; --underlineNav-borderColor-active: #ececef;
+}
+[data-color-mode="light"][data-light-theme][data-dark-theme] {
+  --chrome: #ececef; --card: #fbfafd; --selected: #dcdcde; --field: #fff; --field-line: #bfbfc3;
+  --bgColor-default: #fff; --bgColor-muted: #fbfafd; --bgColor-inset: #ececef; --borderColor-default: #dcdcde; --borderColor-muted: #ececef; --borderColor-emphasis: #a4a3a8;
+  --fgColor-default: #3a383f; --fgColor-muted: #626168; --fgColor-subtle: #76757c; --fgColor-accent: #27599f; --heading: #18171d;
+  --fgColor-success: #0c7265; --fgColor-danger: #c52042; --fgColor-attention: #8f4700; --fgColor-severe: #b34013;
+  --bgColor-danger-muted: #fdf1f2; --borderColor-danger-muted: #f9b8c1;
+  --ok: #0c7265; --ok-on: #e0f5ee; --bad: #c52042; --bad-on: #fdeaec; --info: #27599f; --info-on: #e5f1fc; --warn: #b34013; --warn-on: #fdf0e3; --none: #626168; --none-on: #ececef;
+  --button-primary-bgColor-rest: #3a383f; --button-primary-bgColor-hover: #18171d; --button-primary-borderColor-rest: transparent; --underlineNav-borderColor-active: #3a383f;
+}
+
+body, .shell, .shell button, .shell input, .shell select, [class*="Overlay"] { font-family: "GitLab Sans", "Segoe UI", system-ui, sans-serif; font-weight: 460; }
+.grid2 { align-items: stretch; }
+.shell { --healthy: var(--ok); --running: var(--info); --failed: var(--bad); --warning: var(--warn); --queued: var(--none); --unknown: var(--none); --nd: var(--none);
+  background: var(--chrome); grid-template: 48px minmax(0, 1fr) / 240px minmax(0, 1fr); line-height: 1.5; }
+.topbar { display: grid; grid-template-columns: 1fr minmax(240px, 480px) 1fr; background: none; border: 0; padding: 0 16px; }
+.topbar .end { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.brand { font-size: 16px; } .brand svg { color: var(--brand); }
+.sidebar { border: 0; background: none; padding: 0 8px 8px; }
+.main { background: var(--bgColor-default); border: 1px solid var(--borderColor-default); border-radius: 12px; margin: 0 8px 8px 0; }
+.page { max-width: 1440px; padding: 16px 24px 32px; } .page-full { padding-bottom: 16px; }
+.title { color: var(--heading); font-size: 24px; } .crumbs { font-size: 12px; } .crumbs a { color: var(--fgColor-muted); }
+
+/* navigation: quiet groups, one marked row */
+.nav-h { margin: 16px 8px 4px; font-size: 12px; font-weight: 660; color: var(--fgColor-muted); } .nav-h:first-child { margin-top: 8px; }
+.shell .nav { display: flex; align-items: center; gap: 12px; height: 32px; margin-bottom: 2px; padding: 0 8px; border-radius: 8px; color: var(--fgColor-muted); position: relative; }
+.shell .nav:hover { background: var(--field); color: var(--fgColor-default); text-decoration: none; }
+.shell .nav[aria-current] { background: var(--selected); color: var(--heading); font-weight: 660; }
+.nav[aria-current]::before { content: ""; position: absolute; left: -6px; width: 2px; height: 20px; border-radius: 2px; background: var(--brand); }
+.count { min-width: 20px; padding: 0 6px; border-radius: 10px; font-size: 12px; line-height: 20px; text-align: center; background: var(--selected); color: var(--fgColor-default); } .count.hot { background: var(--bad); color: var(--bad-on); font-weight: 660; }
+
+.find-box { position: relative; } .find-box input { width: 100%; height: 32px; padding: 0 40px 0 32px; border: 1px solid var(--field-line); border-radius: 12px; background: var(--field); color: var(--fgColor-default); font: inherit; }
+.find-box input:focus-visible { outline: 2px solid var(--info); } .find-box input::placeholder { color: var(--fgColor-muted); } .find-box > svg { position: absolute; left: 10px; top: 8px; color: var(--fgColor-muted); }
+.find-box kbd { position: absolute; right: 8px; top: 6px; padding: 0 6px; border-radius: 4px; background: var(--selected); font: 460 12px/20px var(--fontStack-monospace); color: var(--fgColor-muted); }
+.find-list { position: absolute; z-index: 20; top: 38px; left: 0; right: 0; padding: 4px; border: 1px solid var(--borderColor-emphasis); border-radius: 12px; background: var(--bgColor-muted); box-shadow: 0 8px 24px rgb(0 0 0 / .4); }
+.shell .find-list a { display: flex; gap: 12px; padding: 6px 8px; border-radius: 8px; color: var(--fgColor-default); } .find-list a[aria-selected="true"] { background: var(--selected); text-decoration: none; } .find-list .kind { width: 72px; color: var(--fgColor-muted); }
+
+/* state: the only place colour is used */
+.st-healthy { --on: var(--ok-on); } .st-failed { --on: var(--bad-on); } .st-running { --on: var(--info-on); } .st-warning { --on: var(--warn-on); } .st-queued, .st-unknown, .st-not_deployed { --on: var(--none-on); }
+.ci { display: inline-grid; place-items: center; flex: none; border: 1.5px solid var(--st); border-radius: 50%; background: var(--on); color: var(--st); } .ci svg { margin: 0 !important; }
+.ci.st-running > i { border: 2px solid var(--st); border-top-color: transparent; border-radius: 50%; width: 50%; height: 50%; animation: spin 1s linear infinite; }
+.ci-pill { display: inline-flex; align-items: center; gap: 6px; padding-right: 8px; border-radius: 12px; background: var(--st); color: var(--on); font-size: 12px; line-height: 24px; font-weight: 560; white-space: nowrap; width: max-content; } .ci-pill .ci { margin: 2px 0 2px 2px; }
+
+.box { border-radius: 8px; } .box-head { background: none; border-bottom: 1px solid var(--borderColor-default); min-height: 44px; padding: 6px 16px; border-radius: 0; } .box-head h2 { color: var(--heading); }
+.shell a.item:hover, .tbl tbody tr:hover { background: var(--bgColor-muted); }
+.tbl th { background: none; font-size: 14px; color: var(--heading); padding: 12px 16px; border-bottom: 1px solid var(--borderColor-default); } .tbl td { padding: 12px 16px; }
+.chip { background: var(--selected); color: var(--fgColor-default); padding: 0 6px; border-radius: 4px; line-height: 20px; } .shell a.chip:hover { color: var(--fgColor-accent); }
+.who { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; } .who i { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--selected); color: var(--fgColor-default); font: 660 12px/1 var(--fontStack-sansSerif); text-transform: uppercase; }
+.dots > * + * { margin-left: 6px; } .dots > * + *::before { left: -6px; width: 6px; background: var(--none); }
+
+/* pipeline graph: a card for each stage, joined by a line, what failed comes first */
+.graph { gap: 32px; background: var(--bgColor-muted); border-radius: 8px; padding: 20px; } .box:has(> .graph) { border: 0; }
+.graph .gcol { flex: 1 0 200px; max-width: 280px; background: var(--selected); border: 0; border-radius: 8px; padding: 2px; position: relative; }
+.graph .gcol.bad { box-shadow: 0 0 0 1px var(--bad); } .graph .gcol + .gcol::before { content: ""; position: absolute; left: -32px; top: 17px; width: 32px; height: 2px; background: var(--borderColor-emphasis); }
+.graph h3 { padding: 6px 12px; font-size: 14px; line-height: 22px; color: var(--heading); } .graph .gjobs { background: var(--bgColor-default); border-radius: 7px; padding: 6px; }
+.shell .graph a { border: 0; background: none; padding: 6px; border-radius: 6px; margin: 0; } .shell .graph a:hover { background: var(--selected); } .shell .graph a.bad { background: var(--bgColor-danger-muted); }
+
+.why { display: grid; gap: 8px; padding: 12px 16px; border-left: 3px solid var(--bad); background: var(--bgColor-danger-muted); border-radius: 0 8px 8px 0; } .why ul { margin: 0; padding-left: 18px; } .why b { color: var(--heading); }
+.hero { display: grid; gap: 16px; } .hero-t { font-size: 18px; font-weight: 660; } .shell .hero-t { color: var(--heading); } .hero .stages a { padding: 8px 4px; } .stages a + a::before { top: 19px; }
+.excerpt { margin: 0; padding: 12px 16px; border-radius: 8px; background: var(--bgColor-muted); font: 460 12px/20px var(--fontStack-monospace); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* figures: one value for each panel, as in Grafana */
+.stats { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; }
+.stat { display: grid; gap: 4px; padding: 12px 16px; border: 1px solid var(--borderColor-default); border-radius: 8px; } .stat span { font-size: 12px; color: var(--fgColor-muted); } .stat b { font-size: 28px; line-height: 36px; font-weight: 560; color: var(--heading); font-variant-numeric: tabular-nums; }
+.shell a.stat:hover { border-color: var(--borderColor-emphasis); text-decoration: none; } .stat.ok b { color: var(--ok); } .stat.bad b { color: var(--bad); } .stat.warn b { color: var(--fgColor-attention); }
+.chart { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 8px; } .chart .ys { position: relative; height: 180px; font-size: 12px; color: var(--fgColor-muted); text-align: right; } .chart .ys span { position: absolute; right: 0; transform: translateY(50%); }
+.chart .plot { position: relative; height: 180px; display: flex; align-items: flex-end; gap: 2px; } .chart .plot > hr { position: absolute; left: 0; right: 0; margin: 0; border: 0; border-top: 1px solid var(--borderColor-default); transform: translateY(1px); }
+.chart .plot a { flex: 1; height: 100%; display: flex; align-items: flex-end; justify-content: center; position: relative; } .chart .plot a i { width: 100%; max-width: 24px; min-height: 3px; border-radius: 4px 4px 0 0; background: var(--st); } .chart .plot a:hover, .chart .plot a:focus-visible { background: var(--field); }
+.tip { display: none; position: absolute; z-index: 5; bottom: calc(100% - 24px); left: 50%; transform: translateX(-50%); padding: 8px 12px; border: 1px solid var(--borderColor-emphasis); border-radius: 8px; background: var(--bgColor-muted); color: var(--fgColor-default); font-size: 12px; white-space: nowrap; } .plot a:hover .tip, .plot a:focus-visible .tip { display: block; } .plot a:nth-child(n+16) .tip { left: auto; right: 0; transform: none; }
+.legend { display: flex; gap: 16px; font-size: 12px; color: var(--fgColor-muted); } .legend i { display: inline-block; width: 12px; height: 4px; border-radius: 2px; margin-right: 6px; vertical-align: middle; background: var(--st); }
+.wide2 { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; align-items: stretch; }
+
+.log { border-radius: 8px; } .log-lines { background: var(--bgColor-muted); } .log-bar { background: var(--bgColor-default); } .ln:hover { background: var(--selected); }
+@media (max-width: 1100px) { .shell { grid-template-columns: 56px minmax(0, 1fr); } .shell .nav { justify-content: center; } .nav-h { visibility: hidden; height: 0; margin: 8px 0; } .nav .count { position: absolute; top: -4px; right: 0; transform: scale(.8); } .stats { grid-template-columns: repeat(3, 1fr); } .wide2 { grid-template-columns: minmax(0, 1fr); } }
+.react-flow__controls-button { background: var(--bgColor-muted); border-color: var(--borderColor-default); color: var(--fgColor-default); fill: currentColor; }
+.react-flow__controls-button:hover { background: var(--selected); }

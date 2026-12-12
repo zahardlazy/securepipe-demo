@@ -1,0 +1,46 @@
+# Read-only identity for the operations console: metrics, nodes, pods and events. No secrets.
+apiVersion: v1
+kind: Namespace
+metadata: {name: securepipe-monitoring}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: monitoring, namespace: securepipe-monitoring}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: monitoring-token
+  namespace: securepipe-monitoring
+  annotations: {kubernetes.io/service-account.name: monitoring}
+type: kubernetes.io/service-account-token
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: securepipe-monitoring}
+rules:
+  - {apiGroups: [""], resources: [nodes, pods, events], verbs: [get, list, watch]}
+  - {apiGroups: [apps], resources: [deployments], verbs: [get, list, watch]}
+  - {apiGroups: [""], resources: [nodes/metrics], verbs: [get]}
+  - {nonResourceURLs: [/metrics, /readyz], verbs: [get]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: securepipe-monitoring}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: securepipe-monitoring}
+subjects: [{kind: ServiceAccount, name: monitoring, namespace: securepipe-monitoring}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: securepipe-monitoring, namespace: kyverno}
+rules:
+  - apiGroups: [""]
+    resources: [services/proxy]
+    resourceNames: ["kyverno-svc-metrics:8000"]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: securepipe-monitoring, namespace: kyverno}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: securepipe-monitoring}
+subjects: [{kind: ServiceAccount, name: monitoring, namespace: securepipe-monitoring}]

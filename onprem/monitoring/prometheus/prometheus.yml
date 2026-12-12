@@ -1,0 +1,38 @@
+global: {scrape_interval: 30s, evaluation_interval: 30s}
+scrape_configs:
+  - job_name: services
+    metrics_path: /probe
+    params: {module: [https]}
+    static_configs:
+      - {targets: ["https://gitlab.lab.local/users/sign_in"], labels: {service: GitLab}}
+      - {targets: ["https://harbor.lab.local/api/v2.0/health"], labels: {service: Harbor}}
+      - {targets: ["https://vault.lab.local/v1/sys/health"], labels: {service: Vault}}
+      - {targets: ["https://sonarqube.lab.local/api/system/status"], labels: {service: SonarQube}}
+      - {targets: ["https://defectdojo.lab.local/login"], labels: {service: DefectDojo}}
+      - {targets: ["http://rhdh:7007/.backstage/health/v1/readiness"], labels: {service: Portal}}
+    relabel_configs: &probe
+      - {source_labels: [__address__], target_label: __param_target}
+      - {source_labels: [__param_target], target_label: instance}
+      - {target_label: __address__, replacement: "sp-blackbox:9115"}
+  - job_name: k3s-api
+    metrics_path: /probe
+    params: {module: [k3s]}
+    static_configs:
+      - {targets: ["https://k3d-securepipe-serverlb:6443/readyz"], labels: {service: K3s API}}
+    relabel_configs: *probe
+  - job_name: kyverno
+    scheme: https
+    metrics_path: /api/v1/namespaces/kyverno/services/kyverno-svc-metrics:8000/proxy/metrics
+    authorization: {credentials_file: /run/k8s-token}
+    tls_config: {ca_file: /run/ca-bundle.pem}
+    static_configs:
+      - targets: ["k3d-securepipe-serverlb:6443"]
+  - job_name: kubelet
+    scheme: https
+    metrics_path: /metrics/cadvisor
+    authorization: {credentials_file: /run/k8s-token}
+    tls_config: {ca_file: /run/ca-bundle.pem}
+    static_configs:
+      - targets: ["k3d-securepipe-server-0:10250", "k3d-securepipe-agent-1-0:10250", "k3d-securepipe-agent-2-0:10250", "k3d-securepipe-agent-3-0:10250"]
+    metric_relabel_configs:
+      - {source_labels: [__name__], regex: "container_(cpu_usage_seconds_total|memory_working_set_bytes)|machine_.*", action: keep}

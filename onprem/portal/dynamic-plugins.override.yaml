@@ -7,7 +7,15 @@ includes:
   - dynamic-plugins.default.yaml
 
 plugins:
+  # Sign-in: GitLab accounts only (onprem/portal/README.md)
   - package: ref://backstage-plugin-auth-backend-module-guest-provider
+    enabled: false
+  - package: ref://backstage-plugin-auth-backend-module-gitlab-provider
+    enabled: true
+  # Users and groups come from GitLab; roles from rbac/rbac-policy.csv
+  - package: ref://backstage-plugin-catalog-backend-module-gitlab-org
+    enabled: true
+  - package: ref://backstage-community-plugin-rbac
     enabled: true
 
   # Kubernetes + Topology: pods, deployments, logs of securepipe-app ("Deployment" tab)
@@ -54,4 +62,17 @@ plugins:
   - package: ref://red-hat-developer-hub-backstage-plugin-intelligent-assistant-backend
     enabled: false
   - package: ref://backstage-community-plugin-analytics-provider-segment
+    enabled: false
+  # Operations portal: no plugin marketplace or usage analytics ("Administration" menu).
+  - package: ref://red-hat-developer-hub-backstage-plugin-extensions
+    enabled: false
+  - package: ref://red-hat-developer-hub-backstage-plugin-extensions-backend
+    enabled: false
+  - package: ref://red-hat-developer-hub-backstage-plugin-catalog-backend-module-extensions
+    enabled: false
+  - package: ref://red-hat-developer-hub-backstage-plugin-adoption-insights
+    enabled: false
+  - package: ref://red-hat-developer-hub-backstage-plugin-adoption-insights-backend
+    enabled: false
+  - package: ref://red-hat-developer-hub-backstage-plugin-analytics-module-adoption-insights
     enabled: false

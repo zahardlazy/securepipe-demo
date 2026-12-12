@@ -17,6 +17,10 @@ services:
       NODE_EXTRA_CA_CERTS: /opt/app-root/src/configs/extra-files/securepipe-ca-bundle.pem
     volumes:
       - ${SECUREPIPE_PORTAL}/catalog:/opt/app-root/src/securepipe-catalog:ro
+      - ${SECUREPIPE_PORTAL}/rbac:/opt/app-root/src/securepipe-rbac:ro
+      - ./configs/securepipe-app/index.html.tmpl:/opt/app-root/src/packages/app/dist/index.html.tmpl:ro
+      - ./configs/securepipe-app/favicon.svg:/opt/app-root/src/packages/app/dist/favicon.svg:ro
+      - ./configs/securepipe-app/site.webmanifest:/opt/app-root/src/packages/app/dist/site.webmanifest:ro
     networks: [default, lab]
     restart: unless-stopped
     mem_limit: 2g

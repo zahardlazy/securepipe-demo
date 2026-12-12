@@ -1,0 +1,22 @@
+# Lets the dashboards' read-only identity read pod logs in the two namespaces the console shows.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: securepipe-console-logs, namespace: kyverno}
+rules: [{apiGroups: [""], resources: [pods/log], verbs: [get]}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: securepipe-console-logs, namespace: kyverno}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: securepipe-console-logs}
+subjects: [{kind: ServiceAccount, name: dashboard-ro, namespace: securepipe-dashboard}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: securepipe-console-logs, namespace: securepipe-app}
+rules: [{apiGroups: [""], resources: [pods/log], verbs: [get]}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: securepipe-console-logs, namespace: securepipe-app}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: securepipe-console-logs}
+subjects: [{kind: ServiceAccount, name: dashboard-ro, namespace: securepipe-dashboard}]

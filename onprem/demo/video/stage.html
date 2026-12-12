@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>stage</title><style>
+@font-face { font-family: "GitLab Mono"; font-weight: 100 800; src: url(/font/mono) format("woff2"); }
+@font-face { font-family: "GitLab Sans"; font-weight: 100 900; src: url(/font/sans) format("woff2"); }
+* { box-sizing: border-box; margin: 0; }
+body { width: 1920px; height: 1080px; overflow: hidden; background: #050506; font-family: "GitLab Sans", sans-serif; font-weight: 500; color: #f4f4f6; }
+#screen { position: absolute; inset: 0 0 132px; overflow: hidden; }
+.layer { position: absolute; inset: 0; opacity: 0; pointer-events: none; transition: opacity .3s; } .layer.on { opacity: 1; pointer-events: auto; }
+#zoom { width: 1920px; height: 948px; transition: transform .9s ease-in-out; transform-origin: 0 0; }
+iframe { width: 1280px; height: 632px; border: 0; transform: scale(1.5); transform-origin: 0 0; }
+.term { padding: 28px 40px; } .term .win { position: relative; height: 100%; border: 1px solid #5a5863; border-radius: 12px; overflow: hidden; background: #18171d; }
+.term h2 { padding: 12px 24px; font-size: 28px; font-weight: 700; background: #28272d; border-bottom: 1px solid #3a383f; } .term.bad h2 { background: #7d1f2f; color: #fff; }
+.term .x { padding: 18px 24px; }
+#mark { position: absolute; border: 4px solid #f7b951; border-radius: 8px; opacity: 0; pointer-events: none; z-index: 7; transition: opacity .3s; } #mark.on { opacity: 1; }
+#card { display: flex; flex-direction: column; justify-content: center; padding: 0 160px; gap: 28px; }
+#card h1 { font-size: 80px; font-weight: 750; line-height: 1.2; max-width: 1600px; } #card p { font-size: 40px; color: #d5d5da; line-height: 1.4; } #card .n { font-size: 40px; font-weight: 700; color: #f7b951; }
+#card table { border-collapse: collapse; font-size: 40px; } #card td { padding: 16px 72px 16px 0; border-top: 1px solid #5a5863; } #card td:last-child { font-weight: 750; color: #4cc7a9; }
+#cur, #ring { pointer-events: none; }
+#bar { position: absolute; left: 0; right: 0; bottom: 0; height: 132px; background: #050506; }
+/* where we are: a thin strip of the five parts, apart from the subtitle */
+#parts { position: absolute; left: 0; right: 0; top: 0; height: 38px; display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+#parts i { font-style: normal; border-top: 5px solid #3a383f; padding: 5px 0 0 16px; font-size: 21px; font-weight: 600; color: #6f6d77; white-space: nowrap; overflow: hidden; }
+#parts i.done { border-color: #8a8893; color: #a3a1aa; } #parts i.now { border-color: #f7b951; color: #f7b951; font-weight: 750; }
+#step { display: none; }
+/* the subtitle: centred, white, on its own */
+#cap { position: absolute; left: 300px; right: 300px; top: 38px; bottom: 0; display: flex; align-items: center; justify-content: center; text-align: center; font-size: 37px; font-weight: 600; line-height: 1.25; color: #ffffff; text-wrap: balance; }
+#side { position: absolute; right: 40px; top: 38px; bottom: 0; display: flex; align-items: center; } #ff { font-size: 28px; font-weight: 700; color: #f7b951; display: none; } #ff.on { display: block; }
+#tag { font-size: 32px; font-weight: 750; padding: 10px 22px; border-radius: 10px; color: #101014; display: none; white-space: nowrap; } #tag.ok { display: block; background: #4cc7a9; } #tag.bad { display: block; background: #fc7988; } #ff.on + #tag { display: none; }
+#cur { position: absolute; left: 0; top: 0; width: 34px; height: 34px; z-index: 9; transition: transform .8s ease-in-out; transform: translate(1500px, 700px); display: none; }
+
+#ring { position: absolute; width: 56px; height: 56px; margin: -28px 0 0 -28px; border: 4px solid #64a7e9; border-radius: 50%; opacity: 0; z-index: 8; }
+#ring.go { animation: r .5s ease-out; } @keyframes r { from { opacity: 1; transform: scale(.3); } to { opacity: 0; transform: scale(1.2); } }
+</style></head><body>
+<div id="screen">
+  <div class="layer" id="web"><div id="zoom"><iframe id="app" src="about:blank"></iframe></div></div>
+  <div class="layer term" id="dev"><div class="win"><h2>Developer's machine</h2><div class="x"></div></div></div>
+  <div class="layer term" id="rev"><div class="win"><h2>Reviewer's machine</h2><div class="x"></div></div></div>
+  <div class="layer term bad" id="atk"><div class="win"><h2>Attacker's machine</h2><div class="x"></div></div></div>
+  <div class="layer term" id="ops"><div class="win"><h2>On-call engineer's machine</h2><div class="x"></div></div></div>
+  <div class="layer" id="card"></div>
+  <div id="mark"></div>
+</div>
+<div id="ring"></div>
+<svg id="cur" viewBox="0 0 24 24"><path d="M4 2l15 12h-7l4 8-3 1.500-4-8-5 5z" fill="#18171d" stroke="#fff" stroke-width="1.500"/></svg>
+<div id="bar"><div id="parts"><i>1 · Vulnerable push</i><i>2 · Fix and release</i><i>3 · Attack</i><i>4 · Response</i><i>5 · AWS</i></div><div id="step"></div><div id="cap"></div><div id="side"><div id="ff">▶▶ Fast forward</div><div id="tag"></div></div></div>
+<script>
+const $ = (s) => document.querySelector(s);
+window.S = {
+  t: {},
+  async terms() {
+    await Promise.all(['500 28px "GitLab Mono"', '700 28px "GitLab Mono"', '600 37px "GitLab Sans"'].map((f) => document.fonts.load(f)));
+    for (const id of ['dev', 'rev', 'atk', 'ops']) {
+      const t = new Terminal({ cols: 104, rows: 17, fontSize: 28, lineHeight: 1.2, fontWeight: 500, fontWeightBold: 750, fontFamily: '"GitLab Mono", monospace', cursorBlink: false, disableStdin: true,
+        theme: { background: '#18171d', foreground: '#f4f4f6', cursor: '#bfbfc3', green: '#35b597', brightGreen: '#35b597', red: '#fc7988', yellow: '#f7b951', blue: '#9dc8f2' } });
+      t.open($(`#${id} .x`)); S.t[id] = t; let at = 0;
+      (async () => { for (;;) { const b = new Uint8Array(await (await fetch(`/out/${id}/${at}`)).arrayBuffer()); at += b.length; if (b.length) t.write(b); await new Promise((r) => setTimeout(r, $(`#${id}`).classList.contains('on') ? 60 : 1000)); } })();
+    }
+  },
+  show(id) { S.mark(); document.querySelectorAll('.layer').forEach((l) => l.classList.toggle('on', l.id === id)); $('#cur').style.display = id === 'web' ? 'block' : 'none'; if (id === 'web') S.cursor(1896, 900); },
+  names: ['Vulnerable push', 'Fix and release', 'Attack', 'Response', 'AWS'],
+  step(n, t) { document.querySelectorAll('#parts i').forEach((e, k) => { e.className = !n ? '' : k + 1 < n ? 'done' : k + 1 === n ? 'now' : ''; e.textContent = `${k + 1} · ${S.names[k]}${k + 1 === n && t ? ` — ${t}` : ''}`; }); },
+  tag(kind, text) { const e = $('#tag'); e.className = kind || ''; e.textContent = text || ''; },
+  // draw a box around the lines of a terminal from the first that contains `a` to the last that contains `b`
+  mark(id, a, b) {
+    const m = $('#mark'); if (!id) { m.classList.remove('on'); return true; }
+    const t = S.t[id], buf = t.buffer.active, lines = []; // a line the terminal wrapped over several rows counts as one
+    for (let y = 0; y < t.rows; y++) { const l = buf.getLine(buf.viewportY + y); if (!l) continue; if (l.isWrapped && lines.length) { const p = lines[lines.length - 1]; p.text += l.translateToString(true); p.to = y; } else lines.push({ text: l.translateToString(true), from: y, to: y }); }
+    const from = lines.findLast((l) => l.text.includes(a))?.from ?? -1, to = lines.findLast((l) => l.text.includes(b || a))?.to ?? -1; if (from < 0 || to < from) return false;
+    const box = t.element.querySelector('.xterm-screen').getBoundingClientRect(), h = box.height / t.rows;
+    Object.assign(m.style, { left: `${box.left - 12}px`, width: `${box.width + 16}px`, top: `${box.top + from * h - 4}px`, height: `${(to - from + 1) * h + 8}px` }); m.classList.add('on'); return true;
+  },
+  cap(t) { $('#cap').textContent = t; S.tag(); },
+  ff(on) { $('#ff').classList.toggle('on', on); },
+  card(html) { $('#card').innerHTML = html; S.show('card'); },
+  cursor(x, y) { $('#cur').style.transform = `translate(${x - 5}px, ${y - 3}px)`; },
+  click(x, y) { const r = $('#ring'); r.style.left = x + 'px'; r.style.top = y + 'px'; r.classList.remove('go'); void r.offsetWidth; r.classList.add('go'); },
+  zoom(x, y, k) {
+    const tx = Math.min(0, Math.max(1920 * (1 - k), 960 - x * k)), ty = Math.min(0, Math.max(948 * (1 - k), 474 - y * k));
+    $('#zoom').style.transform = k === 1 ? '' : `translate(${tx}px, ${ty}px) scale(${k})`;
+  },
+};
+</script></body></html>

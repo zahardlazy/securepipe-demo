@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""SecurePipe join service: the backend behind the portal's "Thêm máy vào lab" template.
+"""SecurePipe join service: the backend behind the portal's "Add a machine to the lab" template.
 
 Runs on machine 1 as the lab user. Standard library only. No page of its own: the
 SecurePipe portal (Red Hat Developer Hub, onprem/portal) is the GUI. The portal reaches
@@ -32,19 +32,21 @@ HERE = Path(__file__).resolve().parent
 MULTIHOST = HERE.parent
 sys.path.insert(0, str(MULTIHOST.parent / "portal"))
 import lab_actions  # noqa: E402  demo scenes for the portal templates
+import portal_identity  # noqa: E402
 PORT = int(os.environ.get("NODES_UI_PORT", "18093"))
 KUBECTL = os.environ.get("KUBECTL", str(Path.home() / ".local/bin/kubectl"))
 BIND = os.environ.get("NODES_UI_BIND", "127.0.0.1")
 TOKEN = os.environ.get("JOIN_TOKEN", "")
+ADMINS = set(os.environ.get("PORTAL_ADMINS", "user:default/root").split())
 PORTAL = os.environ.get("PORTAL_URL", "http://127.0.0.1:7007")
 MACHINES_YAML = os.environ.get("MACHINES_YAML", "")
 ALLOWED_HOSTS = {f"127.0.0.1:{PORT}", f"localhost:{PORT}", f"{BIND}:{PORT}"}
 STAGE_TEXT = {
-    "found": "Đã tìm thấy máy mới trong mạng LAN",
-    "tunnel": "Đường hầm WireGuard đã lên",
-    "joined": "Máy mới đã vào cụm K3s",
-    "isolation": "Cách ly VLAN 200 đúng thiết kế",
-    "done": "Kiểm tra 5/5 đạt",
+    "found": "New machine found on the LAN",
+    "tunnel": "WireGuard tunnel up",
+    "joined": "New machine joined the K3s cluster",
+    "isolation": "VLAN 200 isolation as designed",
+    "done": "Checks 5/5 passed",
 }
 
 
@@ -148,11 +150,11 @@ def finish(job, rc):
         job.state = "ok" if rc == 0 else "failed"
         if rc != 0 and not job.error:
             job.error = job.log[-1][1] if job.log else f"exit code {rc}"
-    what = "Thêm máy" if job.kind == "join" else "Kiểm tra máy 2"
+    what = "Add machine" if job.kind == "join" else "Check machine 2"
     if job.state == "ok":
-        notify(f"{what}: xong", f"{len([c for c in job.checks if c['ok']])}/{len(job.checks)} kiểm tra đạt", "normal")
+        notify(f"{what}: done", f"{len([c for c in job.checks if c['ok']])}/{len(job.checks)} checks passed", "normal")
     elif job.state == "failed":
-        notify(f"{what}: lỗi", (job.error or "")[:300], "high")
+        notify(f"{what}: failed", (job.error or "")[:300], "high")
 
 
 def join_worker(job):
@@ -221,7 +223,7 @@ def nodes():
             machine = labels.get("securepipe.lab/machine")
             result["nodes"].append({
                 "name": name,
-                "machine": f"Máy {machine[1:]}" if machine and machine.startswith("m") else "Máy 1",
+                "machine": f"Machine {machine[1:]}" if machine and machine.startswith("m") else "Machine 1",
                 "role": "control plane" if "node-role.kubernetes.io/control-plane" in labels else "worker",
                 "ready": ready, "ip": ip,
                 "kernel": st.get("nodeInfo", {}).get("kernelVersion", ""),
@@ -262,7 +264,7 @@ def machines_yaml(result):
                 "labels": {"securepipe.lab/ready": str(n["ready"]).lower()},
                 "links": [{"url": "http://127.0.0.1:14466/c/main/nodes/" + n["name"], "title": "Headlamp", "icon": "dashboard"}],
             },
-            "spec": {"type": "machine", "owner": "group:default/securepipe-team", "system": "securepipe",
+            "spec": {"type": "machine", "owner": "group:default/securepipe", "system": "securepipe",
                      "dependsOn": [] if n["role"] == "control plane" else ["resource:default/k3s-cluster"]},
         })
     return "\n---\n".join(json.dumps(d, ensure_ascii=False) for d in docs) + "\n"
@@ -310,6 +312,18 @@ class Handler(BaseHTTPRequestHandler):
             return False
         if TOKEN and not hmac.compare_digest(self.headers.get("X-SecurePipe-Token", ""), TOKEN):
             self.send(403, {"error": "bad token"})
+            return False
+        # Only operations started in the portal get here, with the signed-in user's identity.
+        try:
+            self.user = portal_identity.caller(self.headers.get("Authorization", ""), PORTAL)
+        except portal_identity.Denied as exc:
+            print(f"DENIED {self.command} {self.path}: {exc}", flush=True)
+            self.send(403, {"error": str(exc)})
+            return False
+        if self.command == "POST":
+            print(f"{time.strftime('%F %T')} {self.user} {self.command} {self.path}", flush=True)
+        if self.path == "/api/join" and self.user not in ADMINS:
+            self.send(403, {"error": f"{self.user} may not add machines (portal-admin only)"})
             return False
         return True
 
