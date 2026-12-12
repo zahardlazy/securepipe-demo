@@ -31,8 +31,8 @@ action with its time (`events-<take>.json`), so a sound lands exactly on its act
 
 | Action | Sound | Peak |
 |---|---|---|
-| a key typed in a terminal | low, woody "thock", a little different each time | about -12 dB |
-| Enter | deeper, longer thock | -10 dB |
+| typing in a terminal | a mechanical keyboard "clack": tick, the case ringing, a small thud, then the softer release; about 10 keys a second | about -11 dB |
+| Enter | the same, lower and heavier | -9 dB |
 | mouse click | two sharp high ticks (press, release) | -7 dB |
 | zoom in / zoom out | rising / falling air | -10 / -14 dB |
 | yellow frame or line mark appears | soft pop | -14 dB |
@@ -43,7 +43,7 @@ action with its time (`events-<take>.json`), so a sound lands exactly on its act
 | intro: the shield draws, fills, the check appears, the light runs | rising air, a low hit with a soft bell chord, a pop, a sparkle | up to -6 dB |
 | intro: each pipeline step lights / end card: each result appears | a soft bell tick, one note higher each time | -16 dB |
 
-Typing and clicking must sound different (one is low and woody, the other high and short), or the viewer
+Typing and clicking must sound different (the key rings like a plastic case, the mouse is a dry high tick), or the viewer
 cannot tell them apart. Peaks stay under -1 dBFS; the loudest things are the part cards and the results.
 Typing filmed under the fast-forward sign stays silent.
 
@@ -69,6 +69,9 @@ without making a video, run `cards.js` with `PREVIEW=0.6,1.2,4` (the seconds to 
   dark pages change too few pixels. Log the events where they happen.
 - Measure sounds instead of trusting the code: the first keyboard sound was centred at 5.5 kHz and sounded
   like the click. Now: key about 1.5 kHz, click about 7 kHz.
+- One sound per character is wrong when the typing is fast: the runner types 28 characters a second, and a stroke
+  for each sounded like a machine gun. Group the keys into bursts and play strokes at a human pace (8 to 11 a
+  second, uneven) over the same time.
 - Dimming a dark page needs about 50% black to be seen; on a light page 35% is enough.
 - Cards are drawn as a web page and filmed frame by frame with the animations paused and moved to each
   frame's time: the motion is exact and the same every run, whatever the machine's load.

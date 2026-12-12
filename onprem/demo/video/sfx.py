@@ -56,20 +56,56 @@ def sine(f, dur):
     return np.sin(2 * np.pi * np.cumsum(f) / SR)
 
 
-# ---- typing: a keyboard "thock", low and woody, a little different each time
+# ---- typing: a mechanical keyboard, "clack": a sharp tick, the plastic case ringing at a few pitches and a
+# small thud as the key bottoms out; then the softer, higher release. Every key a little different.
+def stroke(base, level, thud_f):
+    n = int(SR * 0.05)
+    x = np.arange(n) / SR
+    modes = [(base * (1 + 0.08 * rng.standard_normal()), 0.011, 1.0), (base * 1.62 * (1 + 0.05 * rng.standard_normal()), 0.007, 0.6),
+             (base * 2.45 * (1 + 0.05 * rng.standard_normal()), 0.004, 0.35)]
+    ring = sum(a * np.sin(2 * np.pi * f * x + rng.random() * 6.28) * np.exp(-x / d) for f, d, a in modes)
+    tick = band(rng.standard_normal(n), 2500, 9000) * env(n, 0.0002, 0.0012) * 1.4
+    thud = np.sin(2 * np.pi * thud_f * x) * env(n, 0.0008, 0.006) * 0.7
+    return peak(ring + tick + thud, level)
+
+
 def key():
-    n = int(SR * 0.045)
-    body = band(rng.standard_normal(n), 250, 900 + rng.random() * 400) * env(n, 0.001, 0.012)
-    top = band(rng.standard_normal(n), 1800, 4200) * env(n, 0.0003, 0.003) * 0.5
-    tone = np.sin(2 * np.pi * (190 + rng.random() * 70) * np.arange(n) / SR) * env(n, 0.001, 0.010) * 0.6
-    return peak(body + top + tone, 0.21 + rng.random() * 0.05)
+    down = stroke(1500 + rng.random() * 500, 0.24 * (0.8 + 0.4 * rng.random()), 160 + rng.random() * 40)
+    up = stroke(2000 + rng.random() * 600, 0.08, 220)
+    out = np.zeros(int(SR * 0.17))
+    out[:down.size] += down
+    i = int(SR * (0.07 + 0.04 * rng.random()))
+    out[i:i + up.size] += up
+    return out
 
 
-def enter():
-    n = int(SR * 0.09)
-    body = band(rng.standard_normal(n), 120, 700) * env(n, 0.001, 0.025)
-    tone = np.sin(2 * np.pi * 130 * np.arange(n) / SR) * env(n, 0.001, 0.03)
-    return peak(body + tone * 0.8, 0.30)
+def enter():  # a bigger key: lower, heavier
+    down = stroke(1050, 0.34, 110)
+    up = stroke(1500, 0.12, 160)
+    out = np.zeros(int(SR * 0.2))
+    out[:down.size] += down
+    i = int(SR * 0.1)
+    out[i:i + up.size] += up
+    return out
+
+
+def human(events):
+    """The runner types 28 characters a second; a person types 8 to 11, unevenly. Keys closer than 0.2 s form
+    one burst of typing; the burst gets strokes at a human pace over the same time, so sound and text agree."""
+    keys = sorted(t for t, k in events if k == "key")
+    rest = [e for e in events if e[1] != "key"]
+    bursts, out = [], []
+    for t in keys:
+        if bursts and t - bursts[-1][1] < 0.2:
+            bursts[-1][1] = t
+        else:
+            bursts.append([t, t])
+    for a, b in bursts:
+        t = a
+        while t <= b + 0.02:
+            out.append([t, "key"])
+            t += float(np.clip(rng.lognormal(np.log(0.105), 0.25), 0.075, 0.17))
+    return sorted(rest + out)
 
 
 # ---- mouse: two sharp, high ticks (press and release); nothing like a key
@@ -210,13 +246,13 @@ NOTES = [659.25, 739.99, 830.61, 987.77, 1108.73, 1318.51]   # the ticks rise al
 SOUND = {"key": key, "enter": enter, "click": click, "zoomin": zoomin, "zoomout": zoomout, "focus": pop, "mark": pop,
          "card": card, "show": show, "ok": ok, "bad": bad, "ff": ff, "swell": swell, "logo": logo, "pop": pop, "sparkle": sparkle,
          **{f"tick{k}": (lambda f=f: tick(f)) for k, f in enumerate(NOTES)}}
-GAP = {"key": 0.02, "enter": 0.2, "focus": 0.5, "mark": 0.5, "show": 0.5}   # never two of a kind closer than this
+GAP = {"key": 0.06, "enter": 0.2, "focus": 0.5, "mark": 0.5, "show": 0.5}   # never two of a kind closer than this
 
 if __name__ == "__main__":
     d = json.load(open(sys.argv[1]))
     track = np.zeros(int(SR * (d["seconds"] + 1.5)))
     last, counts = {}, {}
-    for t, kind in sorted(d["events"] + cards(sys.argv[1].replace("events-", "cards-"))):
+    for t, kind in human(d["events"] + cards(sys.argv[1].replace("events-", "cards-"))):
         if kind not in SOUND or t < 0 or t - last.get(kind, -9) < GAP.get(kind, 0.3):
             continue
         last[kind] = t
