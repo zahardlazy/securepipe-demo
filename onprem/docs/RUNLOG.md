@@ -682,5 +682,5 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
     - aws: ALLOW and DENY, then `aws-demo.sh sleep` (exit 0).
   - Video `tmp/video/securepipe-demo.mp4`: 343 s, 7 chapters.
 - **Fixed after the takes:** a card set just before filming started was logged a few ms before the first frame and dropped (part 5). `cards.js` now puts it at 0, and `record.js` keeps events up to 1 s before the first frame.
-- **Restore:** the first `restore.py` got HTTP 400 when creating the MR right after its push; the second try was started.
+- **Restore:** the first `restore.py` got HTTP 400 when creating the MR right after its push. The second try passed: MR !51, main pipeline #250, the app answers 1.0.
 - **Deck v21** (`tmp/deck/make_v21.py`, not in git): slides 13, 14, 16, 17 and 18 now use the numbers of this run, with new console crops (`tmp/deck/v21-shots/`). Exported with PowerPoint: 28 slides; no old number left.
