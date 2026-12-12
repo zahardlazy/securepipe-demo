@@ -11,6 +11,8 @@
 #            image, IAM, OIDC trust and network for the next "up"
 #   destroy  remove everything
 #   status   what is running
+#   logs     what the admission hook decided and how each ECS deployment ended
+#            (default: last 48 hours; logs 2026-12-12 for one UTC day). Read only.
 #
 # Needs: gh auth login, and AWS rights: the operator key (profile securepipe-key, made once by
 # onprem/aws/operator/make-key.sh, no sign-in after that) or else aws login --profile securepipe.
@@ -301,6 +303,40 @@ status() {
         --output table
 }
 
+logs() { # [hours | YYYY-MM-DD]: hook decisions and ECS deployments, oldest first, UTC
+    creds
+    local from to
+    if [[ ${1:-} =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+        from=$(date -ud "$1" +%s); to=$((from + 86400))
+    else
+        to=$(date +%s); from=$((to - ${1:-48} * 3600))
+    fi
+    log "admission hook decisions (log group /aws/lambda/$PREFIX-admission, kept 30 days), UTC:"
+    aws logs filter-log-events --region "$REGION" --log-group-name "/aws/lambda/$PREFIX-admission" \
+        --start-time "${from}000" --end-time "${to}000" --filter-pattern '?ALLOW ?DENY' \
+        --query 'events[].[timestamp,message]' --output text |
+        python3 -c 'import sys, datetime, re
+for line in sys.stdin:
+    t, _, m = line.partition("\t")
+    m = re.search(r"(ALLOW|DENY) \S*?@(sha256:[0-9a-f]{12})[0-9a-f]*: (.*)", m.replace("\t", " "))
+    if m:
+        when = datetime.datetime.fromtimestamp(int(t) / 1000, datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+        print(f"  {when}  {m[1]:5}  {m[2]}...  {m[3].strip()}")'
+    log "ECS deployments of $PREFIX-service, UTC:"
+    local arns
+    arns=$(aws ecs list-service-deployments --region "$REGION" --cluster "$PREFIX-cluster" --service "$PREFIX-service" \
+        --created-at "after=$from,before=$to" --query 'serviceDeployments[].serviceDeploymentArn' --output text)
+    [ -n "$arns" ] && [ "$arns" != None ] || { log "  none in this window"; return 0; }
+    # shellcheck disable=SC2086
+    aws ecs describe-service-deployments --region "$REGION" --service-deployment-arns $arns \
+        --query 'serviceDeployments[].[createdAt,status]' --output text | sort |
+        python3 -c 'import sys, datetime
+for line in sys.stdin:
+    t, s = line.split()
+    when = datetime.datetime.fromisoformat(t).astimezone(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    print(f"  {when}  {s}")'
+}
+
 [ -f "$TFVARS" ] || die "$TFVARS is missing"
 case "${1:-}" in
     up)
@@ -341,5 +377,6 @@ case "${1:-}" in
         aws logs delete-log-group --region "$REGION" \
             --log-group-name "/aws/ecs/containerinsights/$PREFIX-cluster/performance" 2>/dev/null || true ;;
     status) status ;;
-    *) die "usage: $0 {up|wake|deploy|hook|fake|sleep|destroy|status}" ;;
+    logs) logs "${2:-}" ;;
+    *) die "usage: $0 {up|wake|deploy|hook|fake|sleep|destroy|status|logs}" ;;
 esac
