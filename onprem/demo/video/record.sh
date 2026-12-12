@@ -22,6 +22,8 @@ ff() { docker run --rm --user "$ME" -v "$OUT:/out" sp-demo-recorder sh -c "$1"; 
 # the sound of a take: one effect per action the stage and the runner logged (sfx.py, STYLE.md)
 sound() {
     docker build -q -t sp-demo-sfx -f sfx.Dockerfile . >/dev/null
+    # a small grey copy of the filmed screen, so that typing in a hidden terminal stays silent
+    ff "ffmpeg -v error -y -i /out/part-$1.raw.mp4 -vf fps=10,scale=192:108,format=gray -f rawvideo /out/motion-$1.gray"
     docker run --rm --user "$ME" -v "$OUT:/out" -v "$PWD:/w:ro" sp-demo-sfx python /w/sfx.py "/out/events-$1.json" "/out/part-$1.wav"
     ff "ffmpeg -v error -y -i /out/part-$1.mp4 -i /out/part-$1.wav -map 0:v -map 1:a -c:v copy -c:a aac -b:a 192k -ar 48000 -shortest -movflags +faststart /out/part-$1.s.mp4 && mv /out/part-$1.s.mp4 /out/part-$1.mp4 && rm /out/part-$1.wav"
 }

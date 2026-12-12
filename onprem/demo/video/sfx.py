@@ -89,6 +89,95 @@ def enter():  # a bigger key: lower, heavier
     return out
 
 
+# ---- the real thing: a recording of typing (keysrc/typing.wav next to the events file, not kept in git).
+# Each burst of typing in the video gets an unbroken stretch of the recording, as long as the text takes to
+# appear and cut between two keystrokes, so the rhythm is a person's. Without the file: the synthetic key above.
+REC = {}
+
+
+def recording(folder):
+    import os
+    path = os.path.join(folder, "keysrc", "typing.wav")
+    if REC or not os.path.exists(path):
+        return REC
+    with wave.open(path) as w:
+        x = np.frombuffer(w.readframes(w.getnframes()), np.int16).astype(float) / 32768
+        if w.getnchannels() == 2:
+            x = x.reshape(-1, 2).mean(axis=1)
+        assert w.getframerate() == SR, "typing.wav must be 44.1 kHz"
+    hop = int(SR * 0.005)
+    db = 20 * np.log10(np.array([np.sqrt(np.mean(x[i:i + hop] ** 2)) for i in range(0, x.size - hop, hop)]) + 1e-9)
+    loud = db[db > -100]
+    floor = np.percentile(loud, 20) if loud.size else -100
+    on = []
+    for i in range(4, db.size):
+        if db[i] > floor + 10 and db[i] - db[i - 4:i].min() > 8 and (not on or i - on[-1] > 12):
+            on.append(i)
+    on = np.array(on) * hop - int(SR * 0.004)                       # a hair before each stroke starts
+    tops = np.array([np.abs(x[a:a + int(SR * 0.04)]).max() for a in on])
+    REC.update(x=x / np.percentile(tops, 90) * 0.32, on=on, tops=tops)
+    return REC
+
+
+def stretch(dur):
+    """the recording from a random keystroke for dur seconds, ending just before the next keystroke"""
+    x, on = REC["x"], REC["on"]
+    n = int(SR * dur)
+    starts = [a for a in on if a + n < on[-1]] or [on[0]]
+    a = starts[rng.integers(len(starts))]
+    later = on[on > a + n]
+    b = (later[0] if later.size else x.size) - int(SR * 0.002)
+    s = x[a:b].copy()
+    f = min(int(SR * 0.012), s.size // 4)
+    s[:int(SR * 0.002)] *= np.linspace(0, 1, int(SR * 0.002))
+    if f:
+        s[-f:] *= np.linspace(1, 0, f)
+    return s
+
+
+def one(loudest=False):
+    """a single keystroke of the recording; the loudest ones serve for Enter"""
+    on, tops = REC["on"], REC["tops"]
+    k = (np.argsort(tops)[-3:][rng.integers(3)] if loudest else rng.integers(on.size - 1))
+    b = on[k + 1] if k + 1 < on.size else on[k] + int(SR * 0.15)
+    s = REC["x"][on[k]:min(b, on[k] + int(SR * 0.18))].copy()
+    f = min(int(SR * 0.012), s.size // 4)
+    s[-f:] *= np.linspace(1, 0, f)
+    return s
+
+
+def typing(events):
+    """keys -> one 'burst' event per stretch of typing (keys under 0.2 s apart), carrying its length"""
+    keys = sorted(t for t, k in events if k == "key")
+    bursts = []
+    for t in keys:
+        if bursts and t - bursts[-1][1] < 0.2:
+            bursts[-1][1] = t
+        else:
+            bursts.append([t, t])
+    return sorted([e for e in events if e[1] != "key"] + [[a, "burst", b - a + 0.04] for a, b in bursts])
+
+
+def unseen(events, motion):
+    """drop the bursts typed in a terminal that is not on screen (the filmed picture does not change at all),
+    and the Enter that ends each of them; motion is the grey 192x108, 10 fps copy record.sh makes"""
+    import os
+    if not os.path.exists(motion):
+        return events
+    m = np.fromfile(motion, np.uint8).reshape(-1, 108, 192).astype(np.int16)
+    out, hidden = [], []
+    for e in events:
+        if e[1] == "burst":
+            i, j = int(e[0] * 10), int((e[0] + e[2]) * 10) + 2
+            if j < len(m) and np.abs(m[j] - m[i]).max() < 12:
+                hidden.append(e[0] + e[2])
+                continue
+        if e[1] == "enter" and any(0 <= e[0] - h < 0.8 for h in hidden):
+            continue
+        out.append(e)
+    return out
+
+
 def human(events):
     """The runner types 28 characters a second; a person types 8 to 11, unevenly. Keys closer than 0.2 s form
     one burst of typing; the burst gets strokes at a human pace over the same time, so sound and text agree."""
@@ -252,7 +341,19 @@ if __name__ == "__main__":
     d = json.load(open(sys.argv[1]))
     track = np.zeros(int(SR * (d["seconds"] + 1.5)))
     last, counts = {}, {}
-    for t, kind in human(d["events"] + cards(sys.argv[1].replace("events-", "cards-"))):
+    import os
+    real = recording(os.path.dirname(os.path.abspath(sys.argv[1])))
+    if real:
+        SOUND["enter"] = lambda: one(True) * 1.15
+    evs = d["events"] + cards(sys.argv[1].replace("events-", "cards-"))
+    motion = sys.argv[1].replace("events-", "motion-").replace(".json", ".gray")
+    for t, kind, *arg in (unseen(typing(evs), motion) if real else human(evs)):
+        if kind == "burst":
+            s = stretch(arg[0])
+            counts[kind] = counts.get(kind, 0) + 1
+            i = int(t * SR)
+            track[i:i + s.size] += s[: max(0, track.size - i)]
+            continue
         if kind not in SOUND or t < 0 or t - last.get(kind, -9) < GAP.get(kind, 0.3):
             continue
         last[kind] = t

@@ -31,8 +31,8 @@ action with its time (`events-<take>.json`), so a sound lands exactly on its act
 
 | Action | Sound | Peak |
 |---|---|---|
-| typing in a terminal | a mechanical keyboard "clack": tick, the case ringing, a small thud, then the softer release; about 10 keys a second | about -11 dB |
-| Enter | the same, lower and heavier | -9 dB |
+| typing in a terminal | a real recording of typing: each burst gets an unbroken stretch of it, as long as the text takes to appear, cut between two keystrokes; silent when the terminal is not on screen | about -10 dB |
+| Enter | one of the loudest keystrokes of the same recording | -9 dB |
 | mouse click | two sharp high ticks (press, release) | -7 dB |
 | zoom in / zoom out | rising / falling air | -10 / -14 dB |
 | yellow frame or line mark appears | soft pop | -14 dB |
@@ -71,7 +71,12 @@ without making a video, run `cards.js` with `PREVIEW=0.6,1.2,4` (the seconds to 
   like the click. Now: key about 1.5 kHz, click about 7 kHz.
 - One sound per character is wrong when the typing is fast: the runner types 28 characters a second, and a stroke
   for each sounded like a machine gun. Group the keys into bursts and play strokes at a human pace (8 to 11 a
-  second, uneven) over the same time.
+  second, uneven) over the same time. Better still: a real recording (synthesis never sounds like a keyboard).
+  The recording is not kept in git: put it at `onprem/tmp/video/keysrc/typing.wav` (mono or stereo, 44.1 kHz);
+  without it sfx.py falls back to the synthetic key.
+- Check the picture where typing is heard: the runner once stalled about 3 s in the middle of a line, and the
+  screen stood still while the keys kept sounding. record.js now cuts such stalls; typing in a terminal that is
+  not on screen is silent (the screen does not change during it).
 - Dimming a dark page needs about 50% black to be seen; on a light page 35% is enough.
 - Cards are drawn as a web page and filmed frame by frame with the animations paused and moved to each
   frame's time: the motion is exact and the same every run, whatever the machine's load.

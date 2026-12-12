@@ -217,6 +217,10 @@ const human = (s) => (s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s
   await roll(false); const end = Date.now() / 1000;
   const happened = [...(await page.evaluate(() => window.S.ev)), ...(await get(`${HOST}/typed`)).map(([t, k]) => [t + 0.06, k])];
   await browser.close();
+  // the runner can stall for seconds in the middle of a typed line (seen: about 3 s); cut that still time out
+  const keys = happened.filter(([, k]) => k === 'key' || k === 'enter').sort((p, q) => p[0] - q[0]);
+  keys.forEach(([t, k], i) => { const n = keys[i + 1]; if (k === 'key' && n && n[1] === 'key' && n[0] - t > 0.25 && !fast.some(([a, b]) => n[0] > a && t < b)) fast.push([t + 0.04, n[0], 0.04]); });
+  fast.sort((p, q) => p[0] - q[0]);
 
   const at = (t) => { let o = t; for (const [a, b, d] of fast) { if (t > b) o -= b - a - d; else if (t > a) o -= (t - a) * (1 - d / (b - a)); } return o; };
   const list = ['ffconcat version 1.0'];
