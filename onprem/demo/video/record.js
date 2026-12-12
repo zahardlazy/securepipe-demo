@@ -43,24 +43,36 @@ const human = (s) => (s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s
   const say = async (text, ms = 5000) => { await S('cap', text); await sleep(ms); };
   const run = (who, name, arg) => get(`${HOST}/run/${who}/${name}${arg ? `/${arg}` : ''}`);
   const desk = async (who) => { await S('mark'); await run(who, 'clear'); await sleep(1100); await S('show', who); };
-  const part = async (n, title, text) => { await S('step', n, ''); await S('cap', ''); await S('card', `<p class="n">Part ${n} of 5</p><h1>${title}</h1><p>${text}</p>`); await sleep(3000); };
+  const part = async (n, title, text) => { await S('step', n, ''); await S('cap', ''); await S('card', `<p class="n">Part ${n} of 5</p><h1>${title}</h1><p>${text}</p>`); await sleep(5000); };
   const mark = async (...a) => { await sleep(300); if (!(await S('mark', ...a))) throw new Error(`not on the screen: ${a.slice(1).join(' .. ')}`); };
   const ask = (name, arg) => get(`${HOST}/ask/${name}${arg ? `/${arg}` : ''}`);
   const must = (ok, what) => { if (!ok) throw new Error(`not as expected: ${what}`); console.log('ok', what); };
   // a real wait, filmed in full and played in `play` seconds under a "fast forward" sign
-  const wait = async (play, until) => {
+  // `shown`, when given, tells when the result is on screen: the fast forward ends there, not when `until` returns
+  const wait = async (play, until, shown) => {
     await S('ff', true); await sleep(400); const a = Date.now() / 1000;
     // one picture every two seconds: filming a whole pipeline slows the pipeline itself down
-    await roll(false); let done = false; const job = until().finally(() => { done = true; });
+    await roll(false); let done = false, seen = null; const job = until().finally(() => { done = true; });
+    const shot = async () => { const name = `${String(frames.length).padStart(6, '0')}.jpg`; fs.writeFileSync(`${OUT}/${name}`, await page.screenshot({ type: 'jpeg', quality: 95 })); frames.push([name, Date.now() / 1000]); };
     while (!done) {
-      const name = `${String(frames.length).padStart(6, '0')}.jpg`;
-      fs.writeFileSync(`${OUT}/${name}`, await page.screenshot({ type: 'jpeg', quality: 95 })); frames.push([name, Date.now() / 1000]); await sleep(2000);
+      await shot();
+      for (let k = 0; k < 8 && !done; k++) {
+        if (shown && seen === null && await shown().catch(() => false)) { seen = Date.now() / 1000; await S('ff', false); await shot(); }
+        await sleep(250);
+      }
     }
-    const r = await job; const b = Date.now() / 1000; await roll(true);
-    if (b - a > play) fast.push([a, b, play]); await sleep(300); await S('ff', false); return r;
+    const r = await job; const end = Date.now() / 1000; await roll(true); const b = seen ?? end;
+    // played in at most `play` and at most 4.5 s, slowing down at the end (at() below)
+    const d = Math.min(play, Math.max(2, Math.min(4.5, 0.3 * (b - a))));
+    if (b - a > d) fast.push([a, b, d, true]);
+    if (end - b > 1.5) fast.push([b + 1.2, end, 0.3]);   // the result is on screen: the rest of the wait is cut short
+    await sleep(300); await S('ff', false); return r;
   };
+  // the console's latest pipeline shows the final state of the pipeline being waited for
+  const watching = {};
+  const settled = async () => { const t = await hero().innerText(); return !!watching.id && t.includes(`#${watching.id}`) && /^(Passed|Failed)\b/.test(t.trim()); };
   const finished = (what, arg) => async () => {
-    for (let i = 0; i < 400; i++) { const r = await ask(what, arg).catch(() => ({})); if (['success', 'failed', 'canceled'].includes(r.pipeline?.status)) { await sleep(7000); return r; } await sleep(5000); }
+    for (let i = 0; i < 400; i++) { const r = await ask(what, arg).catch(() => ({})); if (r.pipeline?.id) watching.id = r.pipeline.id; if (['success', 'failed', 'canceled'].includes(r.pipeline?.status)) { await sleep(7000); return r; } await sleep(5000); }
     throw new Error(`no finished pipeline for ${what}`);
   };
   const hero = () => app().locator('.hero');
@@ -81,7 +93,7 @@ const human = (s) => (s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s
   if (PART === 'build') {
   await S('card', '<h1>SecurePipe</h1><p>From a developer\'s push to a running release, and what happens when an attacker gets in</p><p>Team C1NE.10</p>');
   await roll(true);
-  await sleep(4500);
+  await sleep(7000);
 
   // ---- 1. a developer sends code with a vulnerable library
   await part(1, 'A developer pushes vulnerable code', 'An old library slips into the new version. Will the pipeline catch it?');
@@ -89,12 +101,12 @@ const human = (s) => (s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s
   await say('The developer prepares version 1.1 and adds an old django release.', 2500);
   await run('dev', 'version'); await run('dev', 'library'); await run('dev', 'commit');
   await S('cap', 'Push to GitLab. A merge request is opened at the same time.');
-  const push = await run('dev', 'push'); must(push.code === 0, 'developer push'); await sleep(3500);
+  const push = await run('dev', 'push'); if (push.code !== 0) console.log(push.out.slice(-1500)); must(push.code === 0, 'developer push'); await sleep(3500);
 
   await S('show', 'web'); await S('step', 1, 'Checks');
   await S('cap', 'The console sees it at once: who pushed, which commit, which stage is running.');
   await hero().getByText('Release 1.1 with django').waitFor({ timeout: 60000 }); await sleep(6000);
-  const bad = await wait(9, finished('mr')); must(bad.pipeline.status === 'failed', `pipeline #${bad.pipeline.id} stopped`);
+  const bad = await wait(9, finished('mr'), settled); must(bad.pipeline.status === 'failed', `pipeline #${bad.pipeline.id} stopped`);
   await app().locator('.hero .why li').first().waitFor({ timeout: 60000 });
   await look(app().locator('.hero .why'), 1.25);
   await S('cap', 'Stopped at quality-gate. The reason is clear: 4 critical vulnerabilities in django 1.11.0.'); await S('tag', 'bad', 'BLOCKED'); await sleep(7500);
@@ -109,14 +121,14 @@ const human = (s) => (s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s
   await run('dev', 'unlibrary'); await run('dev', 'fix'); const p2 = await run('dev', 'push2'); must(p2.code === 0, 'second push'); await sleep(2000);
   await open(''); await S('show', 'web'); await S('cap', 'The pipeline checks everything again.');
   await hero().getByText('Remove vulnerable django').waitFor({ timeout: 60000 }); await sleep(2500);
-  const good = await wait(7, finished('mr')); must(good.pipeline.status === 'success', `pipeline #${good.pipeline.id} passed`);
+  const good = await wait(7, finished('mr'), settled); must(good.pipeline.status === 'success', `pipeline #${good.pipeline.id} passed`);
   await S('cap', 'This time every check passes.'); await S('tag', 'ok', 'PASSED'); await sleep(3000);
   await desk('rev'); await S('step', 2, 'Release');
   await say('Authors cannot approve their own code. Another person reviews, then it merges to main.', 1500);
   const mg = await run('rev', 'merge', good.iid); must(mg.code === 0, 'review and merge'); await sleep(3000);
   await open(''); await S('show', 'web'); await S('cap', 'On main, the pipeline builds the image, signs it, then deploys it.');
   await hero().getByText(/Merge branch/).waitFor({ timeout: 60000 }); await sleep(3000);
-  const rel = await wait(14, finished('main', good.iid)); must(rel.pipeline.status === 'success', `release pipeline #${rel.pipeline.id}`);
+  const rel = await wait(14, finished('main', good.iid), settled); must(rel.pipeline.status === 'success', `release pipeline #${rel.pipeline.id}`);
   await S('cap', 'Every stage done: scan, gate, build, sign, deploy.'); await S('tag', 'ok', 'RELEASED'); await sleep(4500);
   await ask('forward');
   await desk('dev'); await S('cap', 'Ask the running application which version it is.');
@@ -222,7 +234,15 @@ const human = (s) => (s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s
   keys.forEach(([t, k], i) => { const n = keys[i + 1]; if (k === 'key' && n && n[1] === 'key' && n[0] - t > 0.25 && !fast.some(([a, b]) => n[0] > a && t < b)) fast.push([t + 0.04, n[0], 0.04]); });
   fast.sort((p, q) => p[0] - q[0]);
 
-  const at = (t) => { let o = t; for (const [a, b, d] of fast) { if (t > b) o -= b - a - d; else if (t > a) o -= (t - a) * (1 - d / (b - a)); } return o; };
+  // a fast forward of L seconds plays in d: steady for most of it, then slowing over the last tenth of the
+  // wait, so the moment it ends is seen at nearly normal speed; a cut stall plays in d, evenly
+  const ease = (T, L, d) => {
+    const E = Math.min(1.2, 0.4 * d), e = 0.1 * L, k = (d - E) / (L - e), q = Math.min(1, (k * e) / E);
+    if (T <= L - e) return k * T;
+    const u = (T - (L - e)) / e; return d - E + E * (q * u + (1 - q) * u * u);
+  };
+  const at = (t) => { let o = t; for (const [a, b, d, slow] of fast) { if (t > b) o -= b - a - d; else if (t > a) o -= (t - a) - (slow ? ease(t - a, b - a, d) : (t - a) * d / (b - a)); } return o; };
+  for (const [, b, , slow] of fast) if (slow) happened.push([b, 'ffend']);   // sfx.py: the result sound
   const list = ['ffconcat version 1.0'];
   frames.forEach(([n, t], k) => { list.push(`file ${n}`, `duration ${Math.max(0.0005, at(k + 1 < frames.length ? frames[k + 1][1] : end) - at(t)).toFixed(4)}`); });
   list.push(`file ${frames[frames.length - 1][0]}`);

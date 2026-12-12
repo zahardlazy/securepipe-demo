@@ -43,12 +43,16 @@ action with its time (`events-<take>.json`), so a sound lands exactly on its act
 | intro: the shield draws, fills, the check appears, the light runs | rising air, a low hit with a soft bell chord, a pop, a sparkle | up to -6 dB |
 | intro: each pipeline step lights / end card: each result appears | a soft bell tick, one note higher each time | -16 dB |
 
-Picture (smooth.py, run by record.sh before the cards): a terminal window pops up (grows from 90 % and fades
-in) and pops away (shrinks and fades out). A fast forward keeps its jumping pictures, plays about a third faster
-and slows down over its last stretch, so the end of the wait is seen at nearly normal speed; the events file is
-rewritten with the new times. Do not dissolve fast-forward pictures: a still screen followed by a caption change
-turns into two captions on top of each other for seconds. Detect the fast-forward sign by its amber colour; the
-red BLOCKED tag sits in the same place.
+Picture: everything is done while filming, nothing is patched afterwards. The terminal polls its output every
+16 ms, so typed text appears key by key. A fast forward lasts at most 4.5 s on screen (30 % of the wait, at
+least 2 s) and slows down over its last stretch. It ends the moment the result is on screen: for a pipeline,
+when the console's latest pipeline is the one being waited for and shows Passed or Failed (checked every
+0.25 s). The still time after that (the recorder waits a few seconds more) is cut to about 1.5 s. The intro
+holds 7 s and each part card 5 s, and their motion plays 1.4 times slower than designed. A terminal switch is
+the stage's plain cross-fade with an open / close sound; no popup. Do not dissolve fast-forward pictures: a still
+screen followed by a caption change turns into two captions on top of each other for seconds.
+Our card covers the filmed card until the filmed one has faded into the next screen, then fades itself;
+fading earlier shows the filmed card's text under ours.
 The pass / blocked sound plays when the result appears (the overview's status badge turns green or red, or the
 terminal output lands), not when the tag shows up later. Moving text on the cards sits on its own layer (`will-change`) so it
 glides instead of snapping from pixel to pixel; never animate `letter-spacing`, it shakes.

@@ -57,7 +57,7 @@ window.S = {
       const t = new Terminal({ cols: 104, rows: 17, fontSize: 28, lineHeight: 1.2, fontWeight: 500, fontWeightBold: 750, fontFamily: '"GitLab Mono", monospace', cursorBlink: false, disableStdin: true,
         theme: { background: '#18171d', foreground: '#f4f4f6', cursor: '#bfbfc3', green: '#35b597', brightGreen: '#35b597', red: '#fc7988', yellow: '#f7b951', blue: '#9dc8f2' } });
       t.open($(`#${id} .x`)); S.t[id] = t; let at = 0;
-      (async () => { for (;;) { const b = new Uint8Array(await (await fetch(`/out/${id}/${at}`)).arrayBuffer()); at += b.length; if (b.length) t.write(b); await new Promise((r) => setTimeout(r, $(`#${id}`).classList.contains('on') ? 60 : 1000)); } })();
+      (async () => { for (;;) { const b = new Uint8Array(await (await fetch(`/out/${id}/${at}`)).arrayBuffer()); at += b.length; if (b.length) t.write(b); await new Promise((r) => setTimeout(r, $(`#${id}`).classList.contains('on') ? 16 : 1000)); } })();
     }
   },
   show(id) { S.mark(); S.focus(); if (id !== S.layer && S.layer && id !== 'card') S.log('show'); S.layer = id; document.querySelectorAll('.layer').forEach((l) => l.classList.toggle('on', l.id === id)); $('#cur').style.display = id === 'web' ? 'block' : 'none'; if (id === 'web') S.cursor(1896, 900); },

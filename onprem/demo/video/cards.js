@@ -7,7 +7,10 @@ const { chromium } = require('playwright');
 const fs = require('fs');
 const { execFileSync } = require('child_process');
 
-const PART = process.env.PART || 'build', OUT = '/out', FPS = 30, LEAD = 0.35, TAIL = 0.3, FADE = 0.35;
+const PART = process.env.PART || 'build', OUT = '/out', FPS = 30, LEAD = 0.35, TAIL = 0.65, FADE = 0.35;   // TAIL: the filmed card fades for .3 s after it ends; ours fades after that
+// the intro and the part cards play their motion this much slower (smooth.py also holds them longer)
+const SLOW = { intro: 1.4, part: 1.4, end: 1 };
+const scaled = (x, k) => (typeof x === 'number' ? +(x * k).toFixed(3) : Array.isArray(x) ? x.map((y) => scaled(y, k)) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).map(([n, y]) => [n, scaled(y, k)])) : x);
 const TEXT = {
   intro: { title: 'SecurePipe', text: 'From a developer\'s push to a running release, and what happens when an attacker gets in', team: 'TEAM C1NE.10' },
   1: ['A developer pushes vulnerable code', 'An old library slips into the new version. Will the pipeline catch it?'],
@@ -25,6 +28,8 @@ const starts = ev.events.filter(([, k]) => k === 'card').map(([t]) => t);
 const firstShow = ev.events.find(([, k]) => k === 'show')?.[0] ?? Infinity;
 const kinds = PART === 'build' ? [1, 2] : PART === 'attack' ? [3, 4] : process.env.NO_AWS ? ['end'] : [5, 'end'];
 if (starts.length + 1 === kinds.length && firstShow < (starts[0] ?? Infinity)) starts.unshift(0);
+// the intro card, when filming starts within a second of it, is logged at 0: the intro is built below, not here
+if (PART === 'build' && starts.length === kinds.length + 1 && starts[0] < 0.5) starts.shift();
 if (kinds.length !== starts.length) throw new Error(`take ${PART}: ${starts.length} cards logged, ${kinds.length} expected`);
 const after = (t) => ev.events.find(([u, k]) => u > t + 0.05 && (k === 'show' || k === 'card'))?.[0] ?? ev.seconds;
 const sec = (s) => (s < 60 ? { n: s, unit: 's' } : { v: `${Math.floor(s / 60)}<small>min</small> ${s % 60}<small>s</small>` });
@@ -56,11 +61,12 @@ if (PART === 'build') cards.unshift({ kind: 'intro', ...TEXT.intro, start: 0, en
   for (const [i, c] of cards.entries()) {
     const from = Math.max(0, c.start - LEAD), to = Math.min(ev.seconds, c.end + TAIL), dir = `/tmp/card-${i}`;
     fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir);
-    await page.evaluate((x) => window.build(x), { ...c, dur: to - from });
-    beats.push({ kind: c.kind, n: c.n, start: c.start, end: c.end, beats: await page.evaluate(() => window.B) });
+    const k = SLOW[c.kind] || 1;
+    await page.evaluate((x) => window.build(x), { ...c, dur: (to - from) / k });
+    beats.push({ kind: c.kind, n: c.n, start: c.start, end: c.end, beats: scaled(await page.evaluate(() => window.B), k) });
     const frames = Math.round((to - from) * FPS);
     for (let f = 0; f < frames; f++) {
-      await page.evaluate((t) => window.seek(t), from + f / FPS - c.start);
+      await page.evaluate((t) => window.seek(t), (from + f / FPS - c.start) / k);
       await page.screenshot({ path: `${dir}/${String(f).padStart(5, '0')}.jpg`, type: 'jpeg', quality: 93 });
     }
     execFileSync('ffmpeg', ['-v', 'error', '-y', '-framerate', String(FPS), '-i', `${dir}/%05d.jpg`, '-c:v', 'libx264', '-crf', '16', '-pix_fmt', 'yuv420p', `/tmp/card-${i}.mp4`]);
