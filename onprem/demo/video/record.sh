@@ -22,15 +22,24 @@ ff() { docker run --rm --user "$ME" -v "$OUT:/out" sp-demo-recorder sh -c "$1"; 
 # the sound of a take: one effect per action the stage and the runner logged (sfx.py, STYLE.md)
 sound() {
     docker build -q -t sp-demo-sfx -f sfx.Dockerfile . >/dev/null
-    # a small grey copy of the filmed screen, so that typing in a hidden terminal stays silent
-    ff "ffmpeg -v error -y -i /out/part-$1.raw.mp4 -vf fps=10,scale=192:108,format=gray -f rawvideo /out/motion-$1.gray"
+    motion "$1"
     docker run --rm --user "$ME" -v "$OUT:/out" -v "$PWD:/w:ro" sp-demo-sfx python /w/sfx.py "/out/events-$1.json" "/out/part-$1.wav"
     ff "ffmpeg -v error -y -i /out/part-$1.mp4 -i /out/part-$1.wav -map 0:v -map 1:a -c:v copy -c:a aac -b:a 192k -ar 48000 -shortest -movflags +faststart /out/part-$1.s.mp4 && mv /out/part-$1.s.mp4 /out/part-$1.mp4 && rm /out/part-$1.wav"
+}
+# a small copy of the filmed screen (192x108, 10 fps): sfx.py and smooth.py read what was on screen from it
+motion() { ff "ffmpeg -v error -y -i /out/part-$1.raw.mp4 -vf fps=10,scale=192:108 -pix_fmt rgb24 -f rawvideo /out/motion-$1.rgb"; }
+# clean cross-fades between terminal and console, dissolving pictures under fast forward (smooth.py)
+smooth() {
+    ff "[ -f /out/part-$1.raw.mp4 ] || cp /out/part-$1.mp4 /out/part-$1.raw.mp4"
+    motion "$1"
+    docker run --rm --user "$ME" -v "$OUT:/out" -v "$PWD:/w:ro" sp-demo-sfx python /w/smooth.py "/out/events-$1.json" "/out/motion-$1.rgb" "/out/part-$1.raw.mp4"
+    ff "sh /out/smooth-$1.sh"
 }
 # the title cards of a take, laid over the recorded ones (cards.js, cards.html)
 cards() {
     docker run --rm --user "$ME" -e HOME=/tmp -e PART="$1" ${NO_AWS:+-e NO_AWS=1} -v "$PWD:/w:ro" -v "$(cd ../.. && pwd):/onprem:ro" -v "$OUT:/out" sp-demo-recorder node /w/cards.js
 }
+if [ "$PART" = smooth ]; then smooth "${2:?usage: record.sh smooth build|attack|aws}"; exit; fi
 if [ "$PART" = sound ]; then sound "${2:?usage: record.sh sound build|attack|aws}"; exit; fi
 if [ "$PART" = finish ]; then P=${2:?usage: record.sh finish build|attack|aws}; cards "$P"; sound "$P"; exit; fi
 if [ "$PART" = join ]; then
@@ -46,5 +55,6 @@ VERSION=1.0; [ "$PART" = build ] || VERSION=1.1
 curl -sf http://127.0.0.1:18080/ | grep -q "\"$VERSION\"" || { echo "ERROR: the application must answer version $VERSION on 18080 (demo/start-gui.sh)" >&2; exit 1; }
 python3 runner.py docker run --rm --network host --ipc host --user "$ME" -e HOME=/tmp -e PART="$PART" ${NO_AWS:+-e NO_AWS=1} -v "$PWD:/w:ro" -v "$OUT:/out" sp-demo-recorder node /w/record.js
 ff "rm -f /out/part-$PART.raw.mp4 && ffmpeg -v error -y -f concat -i /out/frames/list.txt -vf fps=30,format=yuv420p -c:v libx264 -crf 20 -preset medium -movflags +faststart /out/part-$PART.mp4 && ffprobe -v error -show_entries format=duration,size -of default=nk=1 /out/part-$PART.mp4 && rm -rf /out/frames"
+smooth "$PART"
 cards "$PART"
 sound "$PART"

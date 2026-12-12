@@ -33,15 +33,20 @@ action with its time (`events-<take>.json`), so a sound lands exactly on its act
 |---|---|---|
 | typing in a terminal | a real recording of typing: each burst gets an unbroken stretch of it, as long as the text takes to appear, cut between two keystrokes; silent when the terminal is not on screen | about -10 dB |
 | Enter | one of the loudest keystrokes of the same recording | -9 dB |
-| mouse click | two sharp high ticks (press, release) | -7 dB |
+| mouse click | a real recording of a mouse click, press and release (`tmp/video/keysrc/click.wav`, not in git; without it: two sharp synthetic ticks) | -7 dB |
 | zoom in / zoom out | rising / falling air | -10 / -14 dB |
 | yellow frame or line mark appears | soft pop | -14 dB |
 | new part card | sweep and a low hit | -5 dB |
-| terminal and console swap | barely-there air | -20 dB |
+| a terminal window opens / closes | a quick rising pop / the same falling, softer | -13 / -15 dB |
 | green tag / red tag | two notes up / two low tones down | -7.5 dB |
 | fast forward starts | short tape whir | -17 dB |
 | intro: the shield draws, fills, the check appears, the light runs | rising air, a low hit with a soft bell chord, a pop, a sparkle | up to -6 dB |
 | intro: each pipeline step lights / end card: each result appears | a soft bell tick, one note higher each time | -16 dB |
+
+Picture: every swap between terminal and console is a clean 0.5 s cross-fade, and under "Fast forward" the
+pictures (one every two seconds) dissolve into each other (smooth.py, run by record.sh before the cards; the
+length of the take does not change). Moving text on the cards sits on its own layer (`will-change`) so it
+glides instead of snapping from pixel to pixel; never animate `letter-spacing`, it shakes.
 
 Typing and clicking must sound different (the key rings like a plastic case, the mouse is a dry high tick), or the viewer
 cannot tell them apart. Peaks stay under -1 dBFS; the loudest things are the part cards and the results.

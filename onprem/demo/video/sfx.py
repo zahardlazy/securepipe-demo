@@ -164,9 +164,12 @@ def unseen(events, motion):
     import os
     if not os.path.exists(motion):
         return events
-    m = np.fromfile(motion, np.uint8).reshape(-1, 108, 192).astype(np.int16)
+    m = np.fromfile(motion, np.uint8).reshape(-1, 108, 192, 3).mean(axis=3)
     out, hidden = [], []
     for e in events:
+        if e[1] == "show":   # which way: a terminal window (light title bar at the top left) or the console
+            i = min(int((e[0] + 0.6) * 10), len(m) - 1)
+            e = [e[0], "termopen" if m[i, 0:6, 0:40].mean() > 22 else "termclose"]
         if e[1] == "burst":
             i, j = int(e[0] * 10), int((e[0] + e[2]) * 10) + 2
             if j < len(m) and np.abs(m[j] - m[i]).max() < 12:
@@ -176,6 +179,36 @@ def unseen(events, motion):
             continue
         out.append(e)
     return out
+
+
+def clicked(folder):
+    """the owner's mouse click recording (keysrc/click.wav): press and release, from just before the press"""
+    import os
+    path = os.path.join(folder, "keysrc", "click.wav")
+    if not os.path.exists(path):
+        return None
+    with wave.open(path) as w:
+        x = np.frombuffer(w.readframes(w.getnframes()), np.int16).astype(float) / 32768
+        if w.getnchannels() == 2:
+            x = x.reshape(-1, 2).mean(axis=1)
+    a = max(0, int(np.argmax(np.abs(x) > 0.1 * np.abs(x).max())) - int(SR * 0.003))
+    s = x[a:a + int(SR * 0.18)].copy()
+    s[-int(SR * 0.012):] *= np.linspace(1, 0, int(SR * 0.012))
+    return peak(s, 0.46)
+
+
+def termopen():  # a terminal window pops up: a quick rising pop with a little air
+    n = int(SR * 0.16)
+    body = sine(np.geomspace(320, 980, n), 0.16)[:n] * env(n, 0.003, 0.05)
+    air = band(rng.standard_normal(n), 1500, 6000) * env(n, 0.002, 0.03) * 0.25
+    return peak(body + air, 0.22)
+
+
+def termclose():  # it closes: the same, falling and softer
+    n = int(SR * 0.16)
+    body = sine(np.geomspace(820, 260, n), 0.16)[:n] * env(n, 0.003, 0.05)
+    air = band(rng.standard_normal(n), 1200, 5000) * env(n, 0.002, 0.03) * 0.2
+    return peak(body + air, 0.18)
 
 
 def human(events):
@@ -333,9 +366,9 @@ def cards(path):
 
 NOTES = [659.25, 739.99, 830.61, 987.77, 1108.73, 1318.51]   # the ticks rise along a pentatonic scale
 SOUND = {"key": key, "enter": enter, "click": click, "zoomin": zoomin, "zoomout": zoomout, "focus": pop, "mark": pop,
-         "card": card, "show": show, "ok": ok, "bad": bad, "ff": ff, "swell": swell, "logo": logo, "pop": pop, "sparkle": sparkle,
+         "card": card, "show": show, "termopen": termopen, "termclose": termclose, "ok": ok, "bad": bad, "ff": ff, "swell": swell, "logo": logo, "pop": pop, "sparkle": sparkle,
          **{f"tick{k}": (lambda f=f: tick(f)) for k, f in enumerate(NOTES)}}
-GAP = {"key": 0.06, "enter": 0.2, "focus": 0.5, "mark": 0.5, "show": 0.5}   # never two of a kind closer than this
+GAP = {"key": 0.06, "termopen": 0.5, "termclose": 0.5, "enter": 0.2, "focus": 0.5, "mark": 0.5, "show": 0.5}   # never two of a kind closer than this
 
 if __name__ == "__main__":
     d = json.load(open(sys.argv[1]))
@@ -345,8 +378,11 @@ if __name__ == "__main__":
     real = recording(os.path.dirname(os.path.abspath(sys.argv[1])))
     if real:
         SOUND["enter"] = lambda: one(True) * 1.15
+    mouse = clicked(os.path.dirname(os.path.abspath(sys.argv[1])))
+    if mouse is not None:
+        SOUND["click"] = lambda: mouse
     evs = d["events"] + cards(sys.argv[1].replace("events-", "cards-"))
-    motion = sys.argv[1].replace("events-", "motion-").replace(".json", ".gray")
+    motion = sys.argv[1].replace("events-", "motion-").replace(".json", ".rgb")
     for t, kind, *arg in (unseen(typing(evs), motion) if real else human(evs)):
         if kind == "burst":
             s = stretch(arg[0])

@@ -21,7 +21,10 @@ body { width: 1920px; height: 1080px; overflow: hidden; background: #08080a; col
 @keyframes fill { from { fill-opacity: 0; } to { fill-opacity: 1; } }
 @keyframes pop { 0% { transform: scale(.86); opacity: 0; } 60% { transform: scale(1.03); opacity: 1; } 100% { transform: scale(1); } }
 @keyframes glint { from { transform: translateX(-60px) skewX(-20deg); } to { transform: translateX(60px) skewX(-20deg); } }
-@keyframes track { from { letter-spacing: .32em; opacity: 0; } to { letter-spacing: .01em; opacity: 1; } }
+@keyframes track { from { transform: scaleX(1.32); opacity: 0; } to { transform: none; opacity: 1; } }
+/* every moving piece on its own layer: text then slides and scales by fractions of a pixel instead of
+   snapping from pixel to pixel (that snapping is what made the titles shake) */
+[style*="animation"], #bg { will-change: transform, opacity; backface-visibility: hidden; }
 @keyframes grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 @keyframes lit { from { background: #1b1a20; border-color: #3a383f; box-shadow: none; } to { background: var(--amber); border-color: var(--amber); box-shadow: 0 0 28px rgba(247, 185, 81, .55); } }
 @keyframes litg { from { background: #1b1a20; border-color: #3a383f; box-shadow: none; } to { background: var(--green); border-color: var(--green); box-shadow: 0 0 32px rgba(76, 199, 169, .6); } }
