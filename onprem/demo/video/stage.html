@@ -6,16 +6,18 @@
 body { width: 1920px; height: 1080px; overflow: hidden; background: #050506; font-family: "GitLab Sans", sans-serif; font-weight: 500; color: #f4f4f6; }
 #screen { position: absolute; inset: 0 0 132px; overflow: hidden; }
 .layer { position: absolute; inset: 0; opacity: 0; pointer-events: none; transition: opacity .3s; } .layer.on { opacity: 1; pointer-events: auto; }
-#zoom { width: 1920px; height: 948px; transition: transform .9s ease-in-out; transform-origin: 0 0; }
+#zoom { position: relative; width: 1920px; height: 948px; transition: transform .9s ease-in-out; transform-origin: 0 0; }
 iframe { width: 1280px; height: 632px; border: 0; transform: scale(1.5); transform-origin: 0 0; }
 .term { padding: 28px 40px; } .term .win { position: relative; height: 100%; border: 1px solid #5a5863; border-radius: 12px; overflow: hidden; background: #18171d; }
 .term h2 { padding: 12px 24px; font-size: 28px; font-weight: 700; background: #28272d; border-bottom: 1px solid #3a383f; } .term.bad h2 { background: #7d1f2f; color: #fff; }
 .term .x { padding: 18px 24px; }
-#mark { position: absolute; border: 4px solid #f7b951; border-radius: 8px; opacity: 0; pointer-events: none; z-index: 7; transition: opacity .3s; } #mark.on { opacity: 1; }
+#mark { position: absolute; border: 4px solid #f7b951; border-radius: 8px; box-shadow: 0 0 0 4000px rgba(5, 5, 6, .38); opacity: 0; pointer-events: none; z-index: 7; transition: opacity .3s; } #mark.on { opacity: 1; }
 #card { display: flex; flex-direction: column; justify-content: center; padding: 0 160px; gap: 28px; }
 #card h1 { font-size: 80px; font-weight: 750; line-height: 1.2; max-width: 1600px; } #card p { font-size: 40px; color: #d5d5da; line-height: 1.4; } #card .n { font-size: 40px; font-weight: 700; color: #f7b951; }
 #card table { border-collapse: collapse; font-size: 40px; } #card td { padding: 16px 72px 16px 0; border-top: 1px solid #5a5863; } #card td:last-child { font-weight: 750; color: #4cc7a9; }
 #cur, #ring { pointer-events: none; }
+/* what to look at: a yellow frame, the rest of the page a little darker; it zooms with the page */
+#focus { position: absolute; border: 4px solid #f7b951; border-radius: 10px; box-shadow: 0 0 0 4000px rgba(5, 5, 6, .55); opacity: 0; pointer-events: none; transition: opacity .35s; z-index: 5; } #focus.on { opacity: 1; }
 #bar { position: absolute; left: 0; right: 0; bottom: 0; height: 132px; background: #050506; }
 /* where we are: a thin strip of the five parts, apart from the subtitle */
 #parts { position: absolute; left: 0; right: 0; top: 0; height: 38px; display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
@@ -32,7 +34,7 @@ iframe { width: 1280px; height: 632px; border: 0; transform: scale(1.5); transfo
 #ring.go { animation: r .5s ease-out; } @keyframes r { from { opacity: 1; transform: scale(.3); } to { opacity: 0; transform: scale(1.2); } }
 </style></head><body>
 <div id="screen">
-  <div class="layer" id="web"><div id="zoom"><iframe id="app" src="about:blank"></iframe></div></div>
+  <div class="layer" id="web"><div id="zoom"><iframe id="app" src="about:blank"></iframe><div id="focus"></div></div></div>
   <div class="layer term" id="dev"><div class="win"><h2>Developer's machine</h2><div class="x"></div></div></div>
   <div class="layer term" id="rev"><div class="win"><h2>Reviewer's machine</h2><div class="x"></div></div></div>
   <div class="layer term bad" id="atk"><div class="win"><h2>Attacker's machine</h2><div class="x"></div></div></div>
@@ -46,7 +48,9 @@ iframe { width: 1280px; height: 632px; border: 0; transform: scale(1.5); transfo
 <script>
 const $ = (s) => document.querySelector(s);
 window.S = {
-  t: {},
+  t: {}, k: 1, ev: [], layer: "",
+  // what happened on the stage and when (seconds): the sound track is made from this list
+  log(kind) { S.ev.push([Date.now() / 1000, kind]); },
   async terms() {
     await Promise.all(['500 28px "GitLab Mono"', '700 28px "GitLab Mono"', '600 37px "GitLab Sans"'].map((f) => document.fonts.load(f)));
     for (const id of ['dev', 'rev', 'atk', 'ops']) {
@@ -56,10 +60,10 @@ window.S = {
       (async () => { for (;;) { const b = new Uint8Array(await (await fetch(`/out/${id}/${at}`)).arrayBuffer()); at += b.length; if (b.length) t.write(b); await new Promise((r) => setTimeout(r, $(`#${id}`).classList.contains('on') ? 60 : 1000)); } })();
     }
   },
-  show(id) { S.mark(); document.querySelectorAll('.layer').forEach((l) => l.classList.toggle('on', l.id === id)); $('#cur').style.display = id === 'web' ? 'block' : 'none'; if (id === 'web') S.cursor(1896, 900); },
+  show(id) { S.mark(); S.focus(); if (id !== S.layer && S.layer && id !== 'card') S.log('show'); S.layer = id; document.querySelectorAll('.layer').forEach((l) => l.classList.toggle('on', l.id === id)); $('#cur').style.display = id === 'web' ? 'block' : 'none'; if (id === 'web') S.cursor(1896, 900); },
   names: ['Vulnerable push', 'Fix and release', 'Attack', 'Response', 'AWS'],
   step(n, t) { document.querySelectorAll('#parts i').forEach((e, k) => { e.className = !n ? '' : k + 1 < n ? 'done' : k + 1 === n ? 'now' : ''; e.textContent = `${k + 1} · ${S.names[k]}${k + 1 === n && t ? ` — ${t}` : ''}`; }); },
-  tag(kind, text) { const e = $('#tag'); e.className = kind || ''; e.textContent = text || ''; },
+  tag(kind, text) { if (kind) S.log(kind); const e = $('#tag'); e.className = kind || ''; e.textContent = text || ''; },
   // draw a box around the lines of a terminal from the first that contains `a` to the last that contains `b`
   mark(id, a, b) {
     const m = $('#mark'); if (!id) { m.classList.remove('on'); return true; }
@@ -67,16 +71,22 @@ window.S = {
     for (let y = 0; y < t.rows; y++) { const l = buf.getLine(buf.viewportY + y); if (!l) continue; if (l.isWrapped && lines.length) { const p = lines[lines.length - 1]; p.text += l.translateToString(true); p.to = y; } else lines.push({ text: l.translateToString(true), from: y, to: y }); }
     const from = lines.findLast((l) => l.text.includes(a))?.from ?? -1, to = lines.findLast((l) => l.text.includes(b || a))?.to ?? -1; if (from < 0 || to < from) return false;
     const box = t.element.querySelector('.xterm-screen').getBoundingClientRect(), h = box.height / t.rows;
-    Object.assign(m.style, { left: `${box.left - 12}px`, width: `${box.width + 16}px`, top: `${box.top + from * h - 4}px`, height: `${(to - from + 1) * h + 8}px` }); m.classList.add('on'); return true;
+    if (!m.classList.contains('on')) S.log('mark'); Object.assign(m.style, { left: `${box.left - 12}px`, width: `${box.width + 16}px`, top: `${box.top + from * h - 4}px`, height: `${(to - from + 1) * h + 8}px` }); m.classList.add('on'); return true;
   },
   cap(t) { $('#cap').textContent = t; S.tag(); },
-  ff(on) { $('#ff').classList.toggle('on', on); },
-  card(html) { $('#card').innerHTML = html; S.show('card'); },
+  ff(on) { if (on) S.log('ff'); $('#ff').classList.toggle('on', on); },
+  card(html) { if (html) S.log('card'); $('#card').innerHTML = html; S.show('card'); },
   cursor(x, y) { $('#cur').style.transform = `translate(${x - 5}px, ${y - 3}px)`; },
-  click(x, y) { const r = $('#ring'); r.style.left = x + 'px'; r.style.top = y + 'px'; r.classList.remove('go'); void r.offsetWidth; r.classList.add('go'); },
+  click(x, y) { S.log('click'); const r = $('#ring'); r.style.left = x + 'px'; r.style.top = y + 'px'; r.classList.remove('go'); void r.offsetWidth; r.classList.add('go'); },
   zoom(x, y, k) {
+    if (k !== S.k) S.log(k > S.k ? 'zoomin' : 'zoomout'); S.k = k; if (k === 1) S.focus();
     const tx = Math.min(0, Math.max(1920 * (1 - k), 960 - x * k)), ty = Math.min(0, Math.max(948 * (1 - k), 474 - y * k));
     $('#zoom').style.transform = k === 1 ? '' : `translate(${tx}px, ${ty}px) scale(${k})`;
+  },
+  // a frame around a box given in page pixels before the zoom; no box: take it away
+  focus(x, y, w, h) {
+    const f = $('#focus'); if (x === undefined) { f.classList.remove('on'); return; }
+    const p = 10; Object.assign(f.style, { left: `${x - p}px`, top: `${y - p}px`, width: `${w + 2 * p}px`, height: `${h + 2 * p}px` }); f.classList.add('on'); S.log('focus');
   },
 };
 </script></body></html>

@@ -662,3 +662,25 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
   - slides 16–18 and the notes of 13, 14 and 17: numbers, times and console crops of the new run (`tmp/deck/v20-shots/`).
   - Exported with PowerPoint: 28 slides. A scan for the old numbers (#234–#236, !45, #77, 1226, 5 min 22 s) finds none left.
 - **Console:** the Audit page now names the pipeline on "Verified" rows too.
+
+## 2026-12-12 — Demo video: sounds, focus frames, title cards with the logo; deck v21
+- **Why:** the owner asked for a silent demo with action sounds, something that shows where to look, and a branded opening and part changes. The recipe is written down in `demo/video/STYLE.md`.
+- **Exact timing:** `runner.py` logs every key and Enter, `stage.html` logs clicks, zooms, frames, cards, tags and fast-forward; `record.js` turns them into video seconds (`tmp/video/events-<take>.json`). The first try guessed events from the picture and failed: dark console pages looked like a terminal, zooms were missed.
+- **Focus:** every zoom ends with a yellow frame around the element and the rest of the page 55% darker; terminal line marks dim the rest too.
+- **Sounds** (`demo/video/sfx.py`, all synthesised, nothing to license):
+  - key: a low "thock" centred near 1.5 kHz; click: a double tick near 7 kHz, so the two no longer sound alike;
+  - zoom in and out, card sweep, a pop for frames, chime and low tones for the tags, a tape whir for fast-forward;
+  - intro beats follow the logo motion.
+  - Mix: −16.6 LUFS integrated, peak −1.7 dB (`ebur128`, `volumedetect`).
+- **Title cards** (`demo/video/cards.html`, `cards.js`): the intro draws the SecurePipe shield from `portal/securepipe-logo.svg`, then lights the six pipeline steps. Part cards show a large number, the title and a five-step progress bar; the end card counts up the results. Cards are filmed frame by frame and cross-faded over the recorded cards.
+- **Join:** one chapter per part (`chapters.js`) and `securepipe-demo-cover.png`. New commands: `record.sh finish <take>` (cards and sounds again) and `record.sh sound <take>`.
+- **Takes:**
+  - First build try: #245 failed with `runner_system_failure`, because the runner timed out pulling `python:3.11-slim` from Docker Hub. Hub answered again, so it was retried.
+  - Second try:
+    - build: #246 stopped at the gate, #247 passed, MR !50, #248 released 1.1;
+    - attack: `app-hotfix:2002` blocked in 0.3 s, incident #79 reported after 11 s, resolved after 48 s, app 88/88;
+    - aws: ALLOW and DENY, then `aws-demo.sh sleep` (exit 0).
+  - Video `tmp/video/securepipe-demo.mp4`: 343 s, 7 chapters.
+- **Fixed after the takes:** a card set just before filming started was logged a few ms before the first frame and dropped (part 5). `cards.js` now puts it at 0, and `record.js` keeps events up to 1 s before the first frame.
+- **Restore:** the first `restore.py` got HTTP 400 when creating the MR right after its push; the second try was started.
+- **Deck v21** (`tmp/deck/make_v21.py`, not in git): slides 13, 14, 16, 17 and 18 now use the numbers of this run, with new console crops (`tmp/deck/v21-shots/`). Exported with PowerPoint: 28 slides; no old number left.

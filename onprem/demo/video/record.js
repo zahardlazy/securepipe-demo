@@ -38,7 +38,8 @@ const human = (s) => (s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s
     await loc.waitFor(); const [x, y] = await centre(loc);
     await S('cursor', x, y); await sleep(1000); await S('click', x, y); await page.mouse.move(x, y); await page.mouse.click(x, y); await sleep(900);
   };
-  const look = async (loc, k = 1.3) => { const [x, y] = await centre(loc); await S('zoom', x, y, k); };
+  // zoom on a thing, then frame it: the viewer knows where to look
+  const look = async (loc, k = 1.3) => { const b = await loc.boundingBox(); await S('zoom', b.x + b.width / 2, b.y + b.height / 2, k); await sleep(1000); await S('focus', b.x, b.y, b.width, b.height); };
   const say = async (text, ms = 5000) => { await S('cap', text); await sleep(ms); };
   const run = (who, name, arg) => get(`${HOST}/run/${who}/${name}${arg ? `/${arg}` : ''}`);
   const desk = async (who) => { await S('mark'); await run(who, 'clear'); await sleep(1100); await S('show', who); };
@@ -66,7 +67,7 @@ const human = (s) => (s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s
 
   await open('');
   if (process.env.DRY) { // only the clicks, on old data
-    await S('show', 'web'); await open('pipelines/206'); await look(app().locator('.why'), 1.25); await sleep(1000);
+    await S('show', 'web'); await open('pipelines/206'); await look(app().locator('.why'), 1.25); await sleep(1000); await page.screenshot({ path: '/out/dry0.png' });
     await click(app().locator('.why a')); await app().locator('.ln.err').first().waitFor({ timeout: 20000 }); console.log('ok log opens');
     await open(''); await wait(2, () => sleep(5000)); await click(app().locator('a.item[href^="#/pipelines/"]').first()); await app().locator('.graph').waitFor({ timeout: 20000 }); console.log('ok row opens', frames.length);
     await desk('dev'); const r = await run('dev', 'curl'); console.log(r.code, r.out); await S('step', 2, 'Release'); await mark('dev', '"version"'); await S('cap', 'Authors cannot approve their own code. Another person reviews, then it merges to main.'); await S('tag', 'ok', 'RELEASED'); await sleep(900); await page.screenshot({ path: '/out/dry1.png' });
@@ -214,6 +215,7 @@ const human = (s) => (s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s
   await sleep(8000);
   }
   await roll(false); const end = Date.now() / 1000;
+  const happened = [...(await page.evaluate(() => window.S.ev)), ...(await get(`${HOST}/typed`)).map(([t, k]) => [t + 0.06, k])];
   await browser.close();
 
   const at = (t) => { let o = t; for (const [a, b, d] of fast) { if (t > b) o -= b - a - d; else if (t > a) o -= (t - a) * (1 - d / (b - a)); } return o; };
@@ -221,5 +223,9 @@ const human = (s) => (s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s
   frames.forEach(([n, t], k) => { list.push(`file ${n}`, `duration ${Math.max(0.0005, at(k + 1 < frames.length ? frames[k + 1][1] : end) - at(t)).toFixed(4)}`); });
   list.push(`file ${frames[frames.length - 1][0]}`);
   fs.writeFileSync(`${OUT}/list.txt`, list.join('\n'));
+  // the same moments in video seconds; typing filmed under the fast-forward sign stays silent
+  const start = at(frames[0][1]), inFast = (t) => fast.some(([a, b]) => t > a && t < b);
+  const events = happened.filter(([t, k]) => t >= frames[0][1] - 1 && t <= end && !(inFast(t) && (k === 'key' || k === 'enter'))).map(([t, k]) => [Math.max(0, +(at(t) - start).toFixed(3)), k]).sort((a, b) => a[0] - b[0]);
+  fs.writeFileSync(`/out/events-${PART}.json`, JSON.stringify({ seconds: +(at(end) - start).toFixed(3), events }));
   console.log(JSON.stringify({ iid, mr, pipes, waits: fast.map(([a, b, d]) => [Math.round(b - a), d]), frames: frames.length, blockedIn, reported, resolved: total, probe }));
 })().catch((e) => { console.error('FAILED', e.message); process.exit(1); });

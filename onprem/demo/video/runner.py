@@ -64,6 +64,9 @@ def build(name, arg):
     }[name]
 
 
+typed = []  # when each key was typed: the video puts a key sound there
+
+
 class Shell:
     def __init__(self, prompt, cwd, env):
         self.buf, self.lock = b"", threading.Lock()
@@ -88,10 +91,12 @@ class Shell:
         with self.lock:
             start, seen = len(self.buf), len(DONE.findall(self.buf))
             for ch in cmd:
+                typed.append([time.time(), "key"])
                 os.write(self.fd, ch.encode())
                 time.sleep(0.035)
             time.sleep(0.5)
             t0 = time.time()
+            typed.append([t0, "enter"])
             os.write(self.fd, b"\r")
             while len(DONE.findall(self.buf)) <= seen:
                 if time.time() - t0 > timeout:
@@ -158,6 +163,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(shells[parts[1]].buf[int(parts[2]):], "application/octet-stream")
             if parts[0] == "run":
                 return self.send(json.dumps(shells[parts[1]].run(build(parts[2], parts[3] if len(parts) > 3 else None))).encode())
+            if parts[0] == "typed":
+                return self.send(json.dumps(typed).encode())
             if parts[0] == "ask":
                 return self.send(json.dumps(query(parts[1], parts[2] if len(parts) > 2 else None)).encode())
         except BrokenPipeError:

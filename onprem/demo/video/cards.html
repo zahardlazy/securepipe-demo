@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>cards</title><style>
+@font-face { font-family: "GitLab Sans"; font-weight: 100 900; src: url(/onprem/console/frontend/node_modules/@gitlab/fonts/gitlab-sans/GitLabSans.woff2) format("woff2"); }
+@font-face { font-family: "GitLab Mono"; font-weight: 100 800; src: url(/onprem/console/frontend/node_modules/@gitlab/fonts/gitlab-mono/GitLabMono.woff2) format("woff2"); }
+:root { --red: #c9190b; --amber: #f7b951; --green: #4cc7a9; --ink: #f4f4f6; --mute: #a9a8b1; --line: #2c2b32; --ease: cubic-bezier(.2, .8, .2, 1); }
+* { box-sizing: border-box; margin: 0; }
+body { width: 1920px; height: 1080px; overflow: hidden; background: #08080a; color: var(--ink); font-family: "GitLab Sans", sans-serif; }
+/* the room: a faint grid that drifts, two soft lights, a vignette */
+#bg { position: absolute; inset: -80px; background:
+  radial-gradient(900px 600px at 18% 12%, rgba(201, 25, 11, .20), transparent 70%),
+  radial-gradient(800px 700px at 88% 92%, rgba(247, 185, 81, .10), transparent 70%),
+  linear-gradient(rgba(255, 255, 255, .035) 1px, transparent 1px) 0 0 / 64px 64px,
+  linear-gradient(90deg, rgba(255, 255, 255, .035) 1px, transparent 1px) 0 0 / 64px 64px;
+  animation: drift 12s linear both; }
+@keyframes drift { to { transform: translate(-64px, -32px); } }
+#vig { position: absolute; inset: 0; background: radial-gradient(ellipse at center, transparent 45%, rgba(0, 0, 0, .65)); }
+.a { animation-fill-mode: both; animation-timing-function: var(--ease); }
+@keyframes up { from { opacity: 0; transform: translateY(28px); } to { opacity: 1; transform: none; } }
+@keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes draw { from { stroke-dashoffset: var(--len); } to { stroke-dashoffset: 0; } }
+@keyframes fill { from { fill-opacity: 0; } to { fill-opacity: 1; } }
+@keyframes pop { 0% { transform: scale(.86); opacity: 0; } 60% { transform: scale(1.03); opacity: 1; } 100% { transform: scale(1); } }
+@keyframes glint { from { transform: translateX(-60px) skewX(-20deg); } to { transform: translateX(60px) skewX(-20deg); } }
+@keyframes track { from { letter-spacing: .32em; opacity: 0; } to { letter-spacing: .01em; opacity: 1; } }
+@keyframes grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes lit { from { background: #1b1a20; border-color: #3a383f; box-shadow: none; } to { background: var(--amber); border-color: var(--amber); box-shadow: 0 0 28px rgba(247, 185, 81, .55); } }
+@keyframes litg { from { background: #1b1a20; border-color: #3a383f; box-shadow: none; } to { background: var(--green); border-color: var(--green); box-shadow: 0 0 32px rgba(76, 199, 169, .6); } }
+@keyframes rise { from { opacity: 0; transform: translateY(36px); filter: blur(10px); } to { opacity: 1; transform: none; filter: none; } }
+@keyframes settle { from { transform: scale(1.04); } to { transform: scale(1); } }
+.mask { overflow: hidden; display: block; padding-bottom: .08em; } .mask > span { display: inline-block; }
+#stage { position: absolute; inset: 0; }
+
+/* intro */
+.intro { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; padding-top: 190px; }
+.intro .shield { width: 170px; height: 187px; overflow: visible; filter: drop-shadow(0 18px 40px rgba(201, 25, 11, .45)); }
+.intro h1 { margin-top: 34px; font-size: 112px; font-weight: 800; letter-spacing: .01em; }
+.intro p { margin-top: 18px; font-size: 36px; color: #cfced6; font-weight: 500; text-align: center; max-width: 1300px; line-height: 1.35; }
+.flow { position: absolute; left: 330px; right: 330px; top: 800px; height: 80px; }
+.flow .rail { position: absolute; left: 14px; right: 14px; top: 13px; height: 3px; background: linear-gradient(90deg, var(--amber), var(--green)); transform-origin: 0 50%; }
+.flow .node { position: absolute; top: 0; width: 30px; height: 30px; margin-left: -15px; border-radius: 50%; border: 3px solid #3a383f; background: #1b1a20; }
+.flow .lbl { position: absolute; top: 46px; width: 200px; margin-left: -100px; text-align: center; font-size: 24px; font-weight: 600; color: var(--mute); letter-spacing: .04em; }
+.team { position: absolute; bottom: 70px; left: 0; right: 0; text-align: center; font-size: 26px; font-weight: 600; color: var(--mute); letter-spacing: .3em; }
+
+/* part */
+.part { position: absolute; inset: 0; }
+.brand { position: absolute; left: 120px; top: 84px; display: flex; align-items: center; gap: 16px; font-size: 30px; font-weight: 750; }
+.brand svg { width: 34px; height: 37px; }
+.part .num { position: absolute; left: 104px; top: 250px; font-size: 400px; font-weight: 800; line-height: .9; letter-spacing: -.02em;
+  color: transparent; -webkit-text-stroke: 3px rgba(247, 185, 81, .9);
+  background: linear-gradient(0deg, var(--amber) 0 50%, transparent 50% 100%) 0 100% / 100% 200% no-repeat; -webkit-background-clip: text; background-clip: text; }
+@keyframes wipe { from { background-position: 0 0; } to { background-position: 0 100%; } }
+.part .bar { position: absolute; left: 720px; top: 300px; width: 4px; height: 360px; background: linear-gradient(var(--amber), transparent); transform-origin: 50% 0; }
+@keyframes growy { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+.part .kick { position: absolute; left: 780px; top: 300px; font-size: 30px; font-weight: 750; color: var(--amber); letter-spacing: .28em; }
+.part h1 { position: absolute; left: 780px; top: 360px; right: 140px; font-size: 92px; font-weight: 800; line-height: 1.08; }
+.part p { position: absolute; left: 780px; top: 600px; right: 160px; font-size: 40px; line-height: 1.4; color: #cfced6; font-weight: 500; }
+.steps { position: absolute; left: 120px; right: 120px; bottom: 96px; display: grid; grid-template-columns: repeat(5, 1fr); gap: 14px; }
+.steps i { position: relative; display: block; height: 8px; border-radius: 4px; background: #24232a; overflow: hidden; }
+.steps i b { position: absolute; inset: 0; border-radius: 4px; background: var(--amber); transform-origin: 0 50%; }
+.steps i.done b { background: #6f6d77; }
+.steps span { display: block; margin-top: 16px; font-size: 24px; font-weight: 600; color: #6f6d77; font-style: normal; }
+.steps .now span { color: var(--amber); } .steps .done span { color: var(--mute); }
+
+/* end */
+.end { position: absolute; inset: 0; padding: 120px 140px; }
+.end h1 { margin-top: 70px; font-size: 84px; font-weight: 800; line-height: 1.12; }
+.end h1 .hl { color: var(--amber); }
+.tiles { position: absolute; left: 140px; right: 140px; top: 590px; display: grid; gap: 22px; }
+.tile { border: 1px solid #34333a; background: linear-gradient(180deg, rgba(255, 255, 255, .045), rgba(255, 255, 255, .01)); border-radius: 18px; padding: 30px 30px 28px; }
+.tile .v { font-size: 76px; font-weight: 800; color: var(--green); font-variant-numeric: tabular-nums; line-height: 1; }
+.tile .v small { font-size: 40px; font-weight: 700; margin-left: 6px; }
+.tile .k { margin-top: 16px; font-size: 27px; font-weight: 600; color: #c4c3cb; line-height: 1.3; }
+.end .foot { position: absolute; left: 140px; right: 140px; bottom: 86px; display: flex; align-items: center; justify-content: space-between; font-size: 26px; color: var(--mute); font-weight: 600; letter-spacing: .12em; }
+</style></head><body><div id="bg"></div><div id="vig"></div><div id="stage"></div>
+<script>
+const SHIELD = 'M20 3 L35 9 V21 C35 31 28 38 20 41 C12 38 5 31 5 21 V9 Z', CHECK = 'M13 22 L18 27 L28 16';
+const PARTS = ['Vulnerable push', 'Fix and release', 'Attack', 'Response', 'AWS'];
+const logo = () => `<svg viewBox="0 0 40 44"><path d="${SHIELD}" fill="#c9190b"/><path d="${CHECK}" stroke="#fff" stroke-width="3.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const anim = (name, at, dur, extra = '') => `style="animation: ${name} ${dur}s var(--ease) ${at}s both; ${extra}"`;
+let counters = [];
+// timing (seconds from the card's start); cards.js reads B for the sounds that go with the motion
+window.B = {};
+window.build = (c) => {
+  const s = document.getElementById('stage'); counters = [];
+  if (c.kind === 'intro') {
+    const nodes = ['Commit', 'Scan', 'Gate', 'Build', 'Sign', 'Deploy'], n0 = 2.0, dn = 0.22;
+    B.intro = { outline: 0.05, fill: 0.75, check: 1.05, glint: 1.35, word: 1.25, nodes: nodes.map((_, k) => +(n0 + k * dn).toFixed(2)) };
+    s.innerHTML = `<div class="intro">
+      <svg class="shield" viewBox="0 0 40 44"><defs><clipPath id="cl"><path d="${SHIELD}"/></clipPath></defs>
+        <path d="${SHIELD}" fill="#c9190b" fill-opacity="0" stroke="#ff6b5b" stroke-width="1" style="--len: 130; stroke-dasharray: 130; animation: draw .9s var(--ease) .05s both, fill .45s ease-out .75s both"/>
+        <g clip-path="url(#cl)"><rect x="0" y="-10" width="14" height="64" fill="rgba(255,255,255,.55)" style="animation: glint .7s ease-in-out 1.35s both; transform-box: fill-box"/></g>
+        <path d="${CHECK}" stroke="#fff" stroke-width="3.5" fill="none" stroke-linecap="round" stroke-linejoin="round" style="--len: 30; stroke-dasharray: 30; animation: draw .4s var(--ease) 1.05s both"/></svg>
+      <h1 ${anim('track', 1.25, .9)}>SecurePipe</h1>
+      <p ${anim('up', 1.7, .7)}>${c.text}</p>
+      <div class="flow"><div class="rail" ${anim('grow', n0 - 0.1, dn * 5 + 0.3)}></div>
+        ${nodes.map((n, k) => `<div class="node" style="left: ${k * 20}%; animation: ${k === 5 ? 'litg' : 'lit'} .3s ease-out ${(n0 + k * dn).toFixed(2)}s both"></div><div class="lbl" style="left: ${k * 20}%; animation: fade .4s ease-out ${(n0 + k * dn).toFixed(2)}s both">${n}</div>`).join('')}</div>
+      <div class="team" ${anim('fade', 2.9, .8)}>${c.team}</div></div>`;
+  } else if (c.kind === 'part') {
+    B.part = { fill: 0.55 };
+    s.innerHTML = `<div class="part" style="animation: settle ${c.dur}s linear both">
+      <div class="brand" ${anim('fade', 0.1, .6)}>${logo()}SecurePipe</div>
+      <div class="num" style="animation: up .7s var(--ease) .05s both, wipe .9s var(--ease) .35s both">0${c.n}</div>
+      <div class="bar" ${anim('growy', 0.3, .8)}></div>
+      <div class="kick" ${anim('fade', 0.35, .5)}>PART ${c.n} OF 5</div>
+      <h1 ${anim('rise', 0.4, .8)}>${c.title}</h1>
+      <p ${anim('up', 0.8, .7)}>${c.text}</p>
+      <div class="steps">${PARTS.map((p, k) => `<i class="${k + 1 < c.n ? 'done' : k + 1 === c.n ? 'now' : ''}"><b style="${k + 1 < c.n ? '' : k + 1 === c.n ? 'animation: grow .9s var(--ease) .55s both' : 'transform: scaleX(0)'}"></b><span>${k + 1} · ${p}</span></i>`).join('')}</div></div>`;
+  } else {
+    B.end = { tiles: c.stats.map((_, k) => +(1.5 + k * 0.18).toFixed(2)) };
+    s.innerHTML = `<div class="end">
+      <div class="brand" style="position: static; animation: fade .6s ease-out .1s both">${logo()}SecurePipe</div>
+      <h1><span style="display: block; animation: rise .8s var(--ease) .3s both">Vulnerable code cannot pass the gate.</span><span class="hl" style="display: block; animation: rise .8s var(--ease) .6s both">Unsigned images cannot run.</span></h1>
+      <div class="tiles" style="grid-template-columns: repeat(${c.stats.length}, 1fr)">${c.stats.map((t, k) => `<div class="tile" ${anim('pop', 1.5 + k * 0.18, .6)}><div class="v" data-k="${k}">${t.v}</div><div class="k">${t.k}</div></div>`).join('')}</div>
+      <div class="foot" ${anim('fade', 3.2, .8)}><span>SECUREPIPE · TEAM C1NE.10</span><span>Everything shown ran for real on the lab</span></div></div>`;
+    // numbers count up while their tile appears
+    c.stats.forEach((t, k) => { if (t.n !== undefined) counters.push({ el: s.querySelector(`[data-k="${k}"]`), t, at: 1.5 + k * 0.18 }); });
+  }
+};
+// show the card as it is `t` seconds after it starts
+window.seek = (t) => {
+  for (const a of document.getAnimations()) { a.pause(); a.currentTime = Math.max(0, t) * 1000; }
+  for (const c of counters) {
+    const p = Math.min(1, Math.max(0, (t - c.at) / 0.9)), e = 1 - (1 - p) ** 3, v = c.t.n * e;
+    c.el.innerHTML = `${v.toFixed(c.t.dec || 0)}${c.t.unit ? `<small>${c.t.unit}</small>` : ''}`;
+  }
+};
+</script></body></html>
