@@ -37,15 +37,20 @@ action with its time (`events-<take>.json`), so a sound lands exactly on its act
 | zoom in / zoom out | rising / falling air | -10 / -14 dB |
 | yellow frame or line mark appears | soft pop | -14 dB |
 | new part card | sweep and a low hit | -5 dB |
-| a terminal window opens / closes | a quick rising pop / the same falling, softer | -13 / -15 dB |
+| a terminal window opens / closes (pops up / away) | a quick rising pop / the same falling, softer | -13 / -15 dB |
 | green tag / red tag | two notes up / two low tones down | -7.5 dB |
 | fast forward starts | short tape whir | -17 dB |
 | intro: the shield draws, fills, the check appears, the light runs | rising air, a low hit with a soft bell chord, a pop, a sparkle | up to -6 dB |
 | intro: each pipeline step lights / end card: each result appears | a soft bell tick, one note higher each time | -16 dB |
 
-Picture: every swap between terminal and console is a clean 0.5 s cross-fade, and under "Fast forward" the
-pictures (one every two seconds) dissolve into each other (smooth.py, run by record.sh before the cards; the
-length of the take does not change). Moving text on the cards sits on its own layer (`will-change`) so it
+Picture (smooth.py, run by record.sh before the cards): a terminal window pops up (grows from 90 % and fades
+in) and pops away (shrinks and fades out). A fast forward keeps its jumping pictures, plays about a third faster
+and slows down over its last stretch, so the end of the wait is seen at nearly normal speed; the events file is
+rewritten with the new times. Do not dissolve fast-forward pictures: a still screen followed by a caption change
+turns into two captions on top of each other for seconds. Detect the fast-forward sign by its amber colour; the
+red BLOCKED tag sits in the same place.
+The pass / blocked sound plays when the result appears (the overview's status badge turns green or red, or the
+terminal output lands), not when the tag shows up later. Moving text on the cards sits on its own layer (`will-change`) so it
 glides instead of snapping from pixel to pixel; never animate `letter-spacing`, it shakes.
 
 Typing and clicking must sound different (the key rings like a plastic case, the mouse is a dry high tick), or the viewer

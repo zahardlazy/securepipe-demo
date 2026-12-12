@@ -158,6 +158,50 @@ def typing(events):
     return sorted([e for e in events if e[1] != "key"] + [[a, "burst", b - a + 0.04] for a, b in bursts])
 
 
+def results(events, motion):
+    """the pass / blocked sound when the green or red result appears on screen, not later with the tag: after a
+    fast forward ("ffend", smooth.py) look for the moment new red (blocked) or green (passed) shows up"""
+    import os
+    if not os.path.exists(motion):
+        return events
+    m = np.fromfile(motion, np.uint8).reshape(-1, 108, 192, 3).astype(np.int16)[:, :94]
+    R, G, B = m[..., 0], m[..., 1], m[..., 2]
+    red = ((R > 150) & (R - G > 70) & (B < 0.8 * R)).sum(axis=(1, 2))
+    green = ((G > 130) & (R < 0.6 * G) & (B > 0.6 * G)).sum(axis=(1, 2))
+    # first choice: the status badge of the latest pipeline on the overview turns from Running to Passed/Failed
+    br, bg, bb = R[:, 25:31, 40:58], G[:, 25:31, 40:58], B[:, 25:31, 40:58]
+    b_red = ((br > 120) & (br - bg > 50)).sum(axis=(1, 2)) > 20
+    b_blue = ((bb > 120) & (bb - br > 40)).sum(axis=(1, 2))
+    b_pass = (((bg > 110) & (bg - br > 40)).sum(axis=(1, 2)) > 30) & (b_blue < 35)
+    b_run = b_blue > 40
+    ends = sorted(t for t, k in events if k == "ffend")
+    used, out = set(), []
+    for e in sorted(events):
+        t, kind = e[0], e[1]
+        if kind in ("ok", "bad"):
+            prior = [x for x in ends if -0.5 <= t - x < 15 and x not in used]
+            if prior:
+                x = prior[-1]
+                used.add(x)
+                count = red if kind == "bad" else green
+                done = b_red if kind == "bad" else b_pass
+                i0 = max(0, int((x - 3.5) * 10))   # the result often shows while the fast forward slows down
+                span = range(i0 + 1, min(int((x + 4) * 10), len(count)))
+                hit = [i for i in span if done[i] and b_run[i0:i].any()] or [i for i in span if count[i] > count[i0] + 6]
+                t = hit[0] / 10 if hit else x
+                e = [t, kind]
+            else:   # a result printed in a terminal: when the output lands after the last Enter
+                enters = [x for x, k in events if k == "enter" and 0 < t - x < 15]
+                if enters:
+                    lo, hi = int(enters[-1] * 10) + 1, min(int(t * 10) + 1, len(m) - 1)
+                    diff = [np.abs(m[i] - m[i - 1]).mean() for i in range(lo, hi + 1)]
+                    big = [lo + j for j, v in enumerate(diff) if v > 0.5]
+                    if big:
+                        e = [big[-1] / 10, kind]
+        out.append(e)
+    return sorted(out)
+
+
 def unseen(events, motion):
     """drop the bursts typed in a terminal that is not on screen (the filmed picture does not change at all),
     and the Enter that ends each of them; motion is the grey 192x108, 10 fps copy record.sh makes"""
@@ -383,6 +427,7 @@ if __name__ == "__main__":
         SOUND["click"] = lambda: mouse
     evs = d["events"] + cards(sys.argv[1].replace("events-", "cards-"))
     motion = sys.argv[1].replace("events-", "motion-").replace(".json", ".rgb")
+    evs = results(evs, motion)
     for t, kind, *arg in (unseen(typing(evs), motion) if real else human(evs)):
         if kind == "burst":
             s = stretch(arg[0])
