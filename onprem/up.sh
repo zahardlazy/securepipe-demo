@@ -44,6 +44,8 @@ if curl -sS --cacert "$HOME/lab-certs/lab-rootCA.pem" https://vault.lab.local/v1
 else
     ./vault-unseal.sh
 fi
+# keep the Vault audit log bounded (rotates past 32 MB, keeps one old file); never stops the lab
+./vault/rotate-audit.sh || echo "WARN: vault audit log not rotated - see onprem/vault/rotate-audit.sh"
 
 # SonarQube Community Build runs as a separate Compose project. Bootstrap is
 # idempotent and stores only the scanner token in Vault; local secrets stay in

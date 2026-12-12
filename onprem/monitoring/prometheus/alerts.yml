@@ -1,0 +1,27 @@
+# Alert rules, evaluated by Prometheus every 30 s. Shown on the console page Alerts
+# (http://127.0.0.1:18095/#/alerts) and at Prometheus /alerts. Only conditions someone
+# must act on; a node that is switched off on purpose (machine 2) is not a target here.
+groups:
+  - name: securepipe
+    rules:
+      - alert: ServiceDown
+        expr: probe_success == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.service }} does not answer"
+          description: "The health check of {{ $labels.service }} ({{ $labels.instance }}) has failed for 2 minutes. A sealed Vault also shows here."
+      - alert: MetricsUnreachable
+        expr: up{job=~"kyverno|kubelet"} == 0
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "Cannot read {{ $labels.job }} on {{ $labels.instance }}"
+          description: "Prometheus has not reached {{ $labels.instance }} for 5 minutes, so the cluster numbers are stale."
+      - alert: CertificateExpiresSoon
+        expr: (probe_ssl_earliest_cert_expiry - time()) < 14 * 86400
+        for: 1h
+        labels: {severity: warning}
+        annotations:
+          summary: "The certificate of {{ $labels.service }} expires in {{ $value | humanizeDuration }}"
+          description: "Renew the lab certificate before it expires, or browsers and CI stop trusting {{ $labels.service }}."

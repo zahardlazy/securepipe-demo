@@ -1,0 +1,29 @@
+# Unit test of alerts.yml: docker exec sp-prometheus promtool test rules /etc/prometheus/alerts.test.yml
+rule_files: [alerts.yml]
+evaluation_interval: 30s
+tests:
+  - interval: 30s
+    input_series:
+      - series: 'probe_success{service="Vault", instance="https://vault.lab.local/v1/sys/health", job="services"}'
+        values: '1 1 0 0 0 0 0 0 0'          # down from 1m on
+      - series: 'up{job="kyverno", instance="k3d-securepipe-serverlb:6443"}'
+        values: '0x20'                        # unreachable for 10m
+      - series: 'probe_ssl_earliest_cert_expiry{service="GitLab", instance="https://gitlab.lab.local/users/sign_in", job="services"}'
+        values: '864000x150'                 # 10 days after epoch: expires in < 14 days
+    alert_rule_test:
+      - {eval_time: 2m, alertname: ServiceDown, exp_alerts: []}            # down 1m: still pending
+      - eval_time: 4m
+        alertname: ServiceDown
+        exp_alerts:
+          - exp_labels: {severity: critical, service: Vault, instance: "https://vault.lab.local/v1/sys/health", job: services}
+            exp_annotations:
+              summary: "Vault does not answer"
+              description: "The health check of Vault (https://vault.lab.local/v1/sys/health) has failed for 2 minutes. A sealed Vault also shows here."
+      - eval_time: 6m
+        alertname: MetricsUnreachable
+        exp_alerts:
+          - exp_labels: {severity: warning, job: kyverno, instance: "k3d-securepipe-serverlb:6443"}
+            exp_annotations:
+              summary: "Cannot read kyverno on k3d-securepipe-serverlb:6443"
+              description: "Prometheus has not reached k3d-securepipe-serverlb:6443 for 5 minutes, so the cluster numbers are stale."
+      - {eval_time: 30m, alertname: CertificateExpiresSoon, exp_alerts: []}  # must hold 1h first

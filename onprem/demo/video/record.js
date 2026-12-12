@@ -124,6 +124,15 @@ const human = (s) => (s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s
   await look(app().locator('.tbl tbody tr').first(), 1.25);
   await say('The running image has a signature, an SBOM and provenance.', 6000);
 
+  // the audit trail of this release: Vault's audit log names the CI job that used the signing key
+  const t0 = Date.parse(rel.pipeline.created_at), t1 = Date.parse(rel.pipeline.updated_at) + 60000;
+  const signedIn = (a) => (a.vault?.uses || []).some((u) => u.what === 'signed' && Date.parse(u.time) >= t0 && Date.parse(u.time) <= t1);
+  must(signedIn(await get(`${APP}/api/audit`)), `Vault audit log has the signature of pipeline #${rel.pipeline.id}`);
+  await open('audit'); await S('show', 'web');
+  const signRow = app().locator('.tbl tbody tr', { hasText: 'Signed' }).filter({ hasText: `#${rel.pipeline.id}` }).first();
+  await signRow.waitFor({ timeout: 40000 }); await look(signRow, 1.25);
+  await say(`Who signed it is on record: Vault's audit log shows the CI job of pipeline #${rel.pipeline.id}, with a 15-minute token.`, 7000);
+
   mr = good.iid; pipes = [bad.pipeline.id, good.pipeline.id, rel.pipeline.id]; keep({ mr, pipes });
   } else if (PART === 'attack') {
   await S('card', ''); await roll(true);
@@ -174,6 +183,7 @@ const human = (s) => (s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s
     await part(5, 'The same on AWS', 'The same signed image and the same rules, on Amazon ECS in Sydney.');
     await desk('ops'); await S('step', 5, 'Deploy');
     await S('cap', 'On-call sends version 1.1 to AWS. No rebuild: the same signed image.'); await sleep(1500);
+    const t5 = Date.now() - 5000;
     const up = await wait(12, () => run('ops', 'awsdeploy')); must(up.code === 0 && /"version":\s*"1.1"/.test(up.out) && /ALLOW/.test(up.out), 'AWS runs 1.1');
     await mark('ops', 'ALLOW'); await S('cap', 'AWS checks the proofs before starting it. All present, so it runs.'); await S('tag', 'ok', 'ALLOWED'); await sleep(6500);
     await mark('ops', '"version"'); await S('cap', 'Version 1.1 answers from its AWS address.'); await S('tag', 'ok', 'RUNNING'); await sleep(4500);
@@ -182,6 +192,21 @@ const human = (s) => (s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s
     const bad5 = await wait(9, () => run('ops', 'awsfake')); must(bad5.code === 0 && /DENY/.test(bad5.out) && /never started/.test(bad5.out), 'AWS refuses the unsigned image');
     await mark('ops', 'DENY', 'never started'); await S('cap', 'AWS refuses too: the fake image never started.'); await S('tag', 'bad', 'BLOCKED'); await sleep(7000);
     await mark('ops', '"version"'); await S('cap', 'The app on AWS is still version 1.1.'); await S('tag', 'ok', 'STILL RUNNING'); await sleep(4000);
+    // the console reads the same decisions back from AWS (the hook's log), read only
+    const both = async () => {
+      for (let i = 0; i < 40; i++) {
+        const a = await get(`${APP}/api/aws?days=1`).catch(() => ({}));
+        const recent = (a.decisions || []).filter((d) => Date.parse(d.time) >= t5);
+        if (recent[0]?.decision === 'DENY' && recent.some((d) => d.decision === 'ALLOW')) return a;
+        await sleep(8000);
+      }
+      throw new Error('the console did not show the ALLOW and the DENY of this take');
+    };
+    // wait on the overview, then open the page so that it loads the fresh answer
+    await open(''); await S('show', 'web'); await wait(3, both); await open('aws');
+    const rows = app().locator('.tbl tbody tr');
+    await rows.nth(1).waitFor({ timeout: 70000 }); await look(rows.first(), 1.15);
+    await S('cap', 'The console reads both decisions back from AWS: the signed image allowed, the fake one denied.'); await sleep(7000);
   }
 
   await S('mark'); await S('step', 0, ''); await S('cap', '');

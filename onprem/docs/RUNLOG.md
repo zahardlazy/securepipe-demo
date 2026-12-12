@@ -598,3 +598,67 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
 - **Deck v19** (`onprem/tmp/deck/make_v19.py`, not in git): slide 11 rebuilt as four numbered steps in plain words: check the code, check the libraries, build and sign, store and allow. Each step names its tools and what they do. The table and the Vault box are gone; the notes explain each tool. Rendered with PowerPoint: 28 slides.
 - **`aws-demo.sh logs` added** (read only): it lists the admission hook's ALLOW/DENY lines from `/aws/lambda/securepipe-lab-admission` and how each ECS deployment of `securepipe-lab-service` ended, in UTC. Default window is the last 48 h; `logs 2026-12-12` shows one day. Verified with `logs 2026-12-12`: the AWS part of the video is the ALLOW at 06:57:04 for sha256:cfab0730… (deployment SUCCESSFUL) and the DENY at 06:59:09 for sha256:e69088bb… (ROLLBACK_SUCCESSFUL). `part-aws.mp4` was closed at 07:00:09 UTC. The log group keeps 30 days (`aws/admission/main.tf`), so these lines last until about 11 January 2027.
 - **Console K3s "Warning"**: "4 of 5 nodes ready … machine sp-node-m2 is offline". The second machine is switched off; nothing else is wrong.
+- **Pushed** commit def1662 (aws-demo.sh logs, RUNLOG) to origin/claude/great-mclean-077092 with the owner's approval; branch now even with origin.
+
+## 2026-12-12 — Console: AWS page (added, nothing existing changed)
+- Plan: `docs/plans/2026-12-12-console-aws-page.md`. The owner chose the long-lasting option: a separate read-only AWS user.
+- New files:
+  - `console/backend/aws.py`: AWS CLI with profile `securepipe-console`; only `logs:FilterLogEvents`, `ecs:DescribeServices` and `ecs:ListServiceDeployments`. Called only while the page is open, cached 60 s, account numbers masked.
+  - `console/backend/test_aws.py`.
+  - `console/frontend/src/pages/Aws.jsx`.
+  - `aws/console-reader/` (Terraform user `securepipe-lab-console-reader` plus `make-key.sh`, same pattern as `aws/operator`).
+- Existing files, additions only (`git diff --numstat`): `app.py` +6 lines (route `/api/aws`), `App.jsx` +2 lines (menu entry, route) and 2 import lines extended, `README.md` +7 lines. A Windows-side edit had turned every line of `app.py` and `App.jsx` into CRLF; this was found in `git diff` and converted back to LF before the restart.
+- Checks:
+  - `backend.test_logs` OK and `backend.test_aws` OK.
+  - `npm run build` OK; its only warnings come from `node_modules` and the chunk size.
+  - `start.sh restart`: `/api/state` has the same 14 top-level keys before and after (25 nodes, 77 incidents, 10 images). Pipelines 234 and 236, job log 1413 and incident 77 notes all answer HTTP 200. Overview, pipeline #236 Jobs and incident #77 look as before.
+  - A temporary console on port 18096, using the operator profile, served only to look at the page with real data. I started it and stopped it (pid 1662401). It showed ALLOW 06:57:04 and DENY 06:59:09 of the video, and the rollback at 06:59:07 paired with the DENY.
+  - The real console shows one clear message until the key exists.
+- Not done: the read-only key. The admin session of profile `securepipe` has expired, so the owner must run `aws login --profile securepipe` first. After that, `aws/console-reader/make-key.sh` creates the user and its key.
+- Monitoring review, flow commit → AWS, checked in the repository:
+  - No alert is sent anywhere: `prometheus.yml` has no `rule_files` or `alerting`, and no Grafana alert rule was found.
+  - A push to main that the server hook refuses (`gitlab-hooks/pre-receive`) is printed only to the pusher, so neither the console nor Grafana keeps a trace of it.
+  - No Vault audit device is configured in the repository, so it is not recorded who asked Vault to sign. Not checked on the live Vault.
+  - Also known: GitHub Actions runs and DefectDojo findings are not in the console, and Kyverno events leave K3s after about 1 h (the incident keeps them).
+
+## 2026-12-12 — Read-only AWS key created; the three monitoring gaps closed (additive)
+- **AWS key.** After the owner ran `aws login --profile securepipe`, `aws/console-reader/make-key.sh` created IAM user `securepipe-lab-console-reader` (Terraform: 2 added) and stored its key as profile `securepipe-console` in `~/.aws/credentials`.
+  - The key can only read: a test `ecs update-service` with it returned AccessDeniedException.
+  - `/api/aws` now answers with no error: 21 decisions and 22 deployments in 24 h, service asleep.
+- **Vault audit log.**
+  - `vault/enable-audit.sh` turns on a file audit device writing to `/vault/logs/audit.log`.
+  - `vault/rotate-audit.sh` rotates the file past 32 MB, keeping one old file, then SIGHUP makes Vault reopen it. `up.sh` runs it after the unseal step. A forced rotation was tested: Vault logged "reloading file audit backend", stayed unsealed and wrote a new file.
+  - Growth measured at about 14 MB/day, mostly the monitors' polling.
+  - Mistakes I made and fixed:
+    - For 7 minutes the device wrote to stdout, so the Vault container log keeps 55 HMAC-hashed JSON lines; removing them needs root, so they stay.
+    - For 1 minute it wrote to `/vault/data/audit/audit.log`. That folder is Vault's own storage (audit salts), so I moved the device and deleted only that one file; Vault's UUID folders are untouched.
+  - The JWT role was NOT changed: the live role has `bound_audiences: https://vault.lab.local`, while `scripts/task1-vault-jwt-setup.sh` says `vault.lab.local`. Re-running that script would break CI login; fix the script before re-running it.
+- **Refused pushes to main.**
+  - `gitlab-hooks/pre-receive` now also writes one JSON line per refused push to `/var/log/gitlab/gitaly/securepipe-refused-push.log` (GitLab's logrotate: daily, 30 kept). The decision logic is unchanged, and an error while logging is ignored.
+  - Tested old and new hook side by side in the gitlab container on 4 inputs (delete main, re-create main, unsigned commit, other branch): same exit codes and same messages.
+  - Installed with `gitaly hooks set`, reusing the live `allowed_signers` and the verify script: the verify script is identical to the repository's, and `allowed_signers` is unchanged.
+  - Not tested with a real push.
+- **Alerts.**
+  - `monitoring/prometheus/alerts.yml` holds 3 rules: ServiceDown (2 m), MetricsUnreachable (5 m), CertificateExpiresSoon (< 14 days for 1 h). `prometheus.yml` gained `rule_files`.
+  - `promtool check` and the unit test `alerts.test.yml` pass. Prometheus was reloaded with SIGHUP: 3 rules, health ok; 12/12 targets up.
+  - Not done: there is no Alertmanager, so nobody is notified by mail or chat. Alerts show on the console page Alerts and in Prometheus.
+- **Console** (additions only): backend `audit.py`, routes `/api/audit` and `/api/alerts`, pages Audit (Secure) and Alerts (Operate), `test_audit.py`.
+  - Reads are Docker GET only: the archive of one file, and the Prometheus container address on the `lab` network.
+  - Checks: `test_logs`, `test_aws` and `test_audit` OK; build OK; after the restart `/api/state` is identical in keys and counts. The old pages and the new pages were checked in dark and light themes.
+- **Found, not fixed (the 18092 dashboard must stay untouched):** the old dashboard on 18092 calls Vault every 30 s with an invalid token. It shows "Vault: unknown" itself, and the Audit page lists it under "Refused by Vault".
+
+## 2026-12-12 — Demo video re-recorded with the audit trail on; deck v20
+- **Why:** the old video's runs (#234–#236, incident #77) happened before the Vault audit log and the AWS, Audit and Alerts pages existed, so their "who signed it" could not be shown afterwards. Every run in the new video has its trail on the console.
+- **`demo/video/record.js`:** two short scenes added, each checked with `must` before it is filmed.
+  - After the release: the Audit page shows the "Signed" row of the release pipeline.
+  - After the AWS part: the AWS page shows the ALLOW and DENY of this take.
+- **Takes:**
+  - build: #239 stopped at quality-gate, #240 passed, MR !47 merged by reviewer1, #241 released 1.1; the Vault audit log has the CI login and signature of #241 (10:14:38 UTC).
+  - attack: `app-hotfix:1817` blocked in 0.3 s, incident #78 reported after 23 s, action after 55 s, resolved after 56 s; app answered 90/90.
+  - aws: `aws-demo.sh wake` (image sha256:86bc2a30… with 4 proofs), then the take: deploy ALLOW 10:26:26 UTC, fake image DENY 10:29:03 UTC, app still 1.1; then `aws-demo.sh sleep`.
+  - Joined: `tmp/video/securepipe-demo.mp4`, 346 s (5 min 46 s). The old takes are kept in `tmp/video/take-before-audit/`.
+- **Deck v20** (`tmp/deck/make_v20.py`, not in git):
+  - slide 4: member photos from the owner's folder, in place of the initials, same frames;
+  - slides 16–18 and the notes of 13, 14 and 17: numbers, times and console crops of the new run (`tmp/deck/v20-shots/`).
+  - Exported with PowerPoint: 28 slides. A scan for the old numbers (#234–#236, !45, #77, 1226, 5 min 22 s) finds none left.
+- **Console:** the Audit page now names the pipeline on "Verified" rows too.

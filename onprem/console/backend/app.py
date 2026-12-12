@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import logs
+from . import audit, aws, logs
 from .collector import Collector
 from .config import DASH, load_settings
 
@@ -89,6 +89,24 @@ async def get_job_log(jid: int = Path(ge=1)):
 @app.get("/api/incidents/{iid}/notes")
 async def get_incident_notes(iid: int = Path(ge=1)):
     return await logs.incident_notes(collector, iid)
+
+
+@app.get("/api/aws")
+async def get_aws(days: int = Query(1, ge=1, le=30)):
+    # read only, and only while the AWS page is open; AWS errors come back inside the answer, per part
+    return await aws.view(days)
+
+
+@app.get("/api/audit")
+async def get_audit():
+    # read only: the Vault audit log and the refused-push log, through Docker GET
+    return await audit.audit(collector)
+
+
+@app.get("/api/alerts")
+async def get_alerts():
+    # read only: Prometheus alert rules, now and the last 7 days
+    return await audit.alerts(collector)
 
 
 @app.get("/api/services/{node_id}/log")

@@ -1,6 +1,6 @@
 import { Component, useMemo, useState } from "react";
 import { ActionList, ActionMenu, BaseStyles, IconButton, ThemeProvider } from "@primer/react";
-import { AlertIcon, ContainerIcon, HistoryIcon, HomeIcon, MoonIcon, PlayIcon, RocketIcon, ServerIcon, ShieldCheckIcon, SunIcon, WorkflowIcon }
+import { AlertIcon, BellIcon, CloudIcon, ContainerIcon, HistoryIcon, HomeIcon, LogIcon, MoonIcon, PlayIcon, RocketIcon, ServerIcon, ShieldCheckIcon, SunIcon, WorkflowIcon }
   from "@primer/octicons-react";
 import SystemMap from "./SystemMap.jsx";
 import { useLiveState, useNow } from "./live.js";
@@ -12,11 +12,14 @@ import { JobPage, PipelinePage, PipelinesPage } from "./pages/Pipelines.jsx";
 import { ServicePage, ServicesPage } from "./pages/Services.jsx";
 import { ActivityPage, ImagesPage, IncidentsPage } from "./pages/Records.jsx";
 import IncidentPage from "./pages/Incident.jsx";
+import AwsPage from "./pages/Aws.jsx";
+import AuditPage from "./pages/Audit.jsx";
+import AlertsPage from "./pages/Alerts.jsx";
 
 const PORTAL = "http://localhost:7007/create/templates/default";
 const NAV = [["", [["", "Overview", HomeIcon]]], ["Build", [["pipelines", "Pipelines", PlayIcon], ["images", "Images", ContainerIcon]]],
-  ["Secure", [["incidents", "Incidents", AlertIcon]]],
-  ["Operate", [["services", "Services", ServerIcon], ["map", "System map", WorkflowIcon], ["activity", "Activity", HistoryIcon]]]];
+  ["Secure", [["incidents", "Incidents", AlertIcon], ["audit", "Audit", LogIcon]]],
+  ["Operate", [["services", "Services", ServerIcon], ["map", "System map", WorkflowIcon], ["activity", "Activity", HistoryIcon], ["alerts", "Alerts", BellIcon], ["aws", "AWS", CloudIcon]]]];
 const PAGES = NAV.flatMap(([, items]) => items);
 const OPERATIONS = [["verify-image", "Verify an image"], ["deploy-image", "Deploy an image"], ["incident-respond", "Quarantine an image"]];
 
@@ -61,6 +64,9 @@ export default function App() {
     services: parts[1] ? <ServicePage key={parts[1]} id={parts[1]} tab={parts[2]} {...p} /> : <ServicesPage {...p} />,
     map: <div className="page-map">{snap ? <SystemMap snap={snap} byId={byId} now={now} selected={null} onSelect={openNode} /> : null}</div>,
     activity: <ActivityPage {...p} />,
+    aws: <AwsPage {...p} />,
+    audit: <AuditPage {...p} />,
+    alerts: <AlertsPage {...p} />,
   }[parts[0] || ""] || <div className="page"><h1 className="title">Page not found</h1><a href="#/">Back to overview</a></div>;
 
   return (
