@@ -43,23 +43,13 @@ action with its time (`events-<take>.json`), so a sound lands exactly on its act
 | intro: the shield draws, fills, the check appears, the light runs | rising air, a low hit with a soft bell chord, a pop, a sparkle | up to -6 dB |
 | intro: each pipeline step lights / end card: each result appears | a soft bell tick, one note higher each time | -16 dB |
 
-Picture: everything is done while filming, nothing is patched afterwards. The terminal polls its output every
-16 ms, so typed text appears key by key. A fast forward lasts at most 4.5 s on screen (30 % of the wait, at
-least 2 s) and slows down over its last stretch. It ends the moment the result is on screen: for a pipeline,
-when the console's latest pipeline is the one being waited for and shows Passed or Failed (checked every
-0.25 s). The still time after that (the recorder waits a few seconds more) is cut to about 1.5 s. The intro
-holds 7 s and each part card 5 s, and their motion plays 1.4 times slower than designed. A terminal switch is
-the stage's plain cross-fade with an open / close sound; no popup. Do not dissolve fast-forward pictures: a still
-screen followed by a caption change turns into two captions on top of each other for seconds.
-No still screen lasts more than about 2.4 s outside the cards: the recorder waits for real things (a console
-refresh, a rollout, reading time), so `tighten.py` (record.sh, right after filming) keeps the first 2.4 s of every
-still stretch and cuts the rest; both sides of a cut are the same picture. Check a finished video for stills over
-the whole length, not at a few chosen moments.
-Our card covers the filmed card until the filmed one has faded into the next screen, then fades itself;
-fading earlier shows the filmed card's text under ours.
-The pass / blocked sound plays when the result appears (the overview's status badge turns green or red, or the
-terminal output lands), not when the tag shows up later. Moving text on the cards sits on its own layer (`will-change`) so it
-glides instead of snapping from pixel to pixel; never animate `letter-spacing`, it shakes.
+Picture: nothing is screen-recorded. A take has two steps. `capture.js` does everything for real and notes it in
+`take-<take>/`: each command's output with its own clock, and real screenshots of the console (twice a second while
+waiting). `film.js` then draws every picture at 60 a second from those notes. Keystrokes, scrolls, zooms and fades
+are computed per picture, so the load of the machine cannot make the video stutter. A wait longer than 3 s is played
+faster, at most 5 s on screen, with a clock that counts the real seconds; it ends on the picture where the result
+appears, and the tag and its sound are in that same picture. Holds after a caption add up to 2.4 s at most. Cards are
+drawn over the screen change, so no old card text shows underneath. No popup on a terminal switch.
 
 Typing and clicking must sound different (the key rings like a plastic case, the mouse is a dry high tick), or the viewer
 cannot tell them apart. Peaks stay under -1 dBFS; the loudest things are the part cards and the results.
@@ -75,27 +65,18 @@ bash onprem/demo/video/record.sh join      # -> onprem/tmp/video/securepipe-demo
 python3 onprem/demo/video/restore.py       # release 1.0 again
 ```
 
-To change only the cards or the sounds, edit `cards.html`, `cards.js` or `sfx.py` and run
-`record.sh finish build` (and `attack`, `aws`), then `record.sh join`: no new recording. To look at the cards
-without making a video, run `cards.js` with `PREVIEW=0.6,1.2,4` (the seconds to show).
+To change the look, the timing or a sound, edit `film.js`, `film.html`, `cards.html` or `sfx.py` and run
+`record.sh film build` (and `attack`, `aws`), then `record.sh join`: the lab is not needed. To change what happens or a
+caption, edit `capture.js` and record that take again.
 
 `record.sh join` also writes the chapters (`chapters.js`) and `securepipe-demo-cover.png`.
 
 ## Lessons
 
-- Do not guess events from the picture: a dark console looks like a terminal to a pixel test, and zooms on
-  dark pages change too few pixels. Log the events where they happen.
-- Measure sounds instead of trusting the code: the first keyboard sound was centred at 5.5 kHz and sounded
-  like the click. Now: key about 1.5 kHz, click about 7 kHz.
-- One sound per character is wrong when the typing is fast: the runner types 28 characters a second, and a stroke
-  for each sounded like a machine gun. Group the keys into bursts and play strokes at a human pace (8 to 11 a
-  second, uneven) over the same time. Better still: a real recording (synthesis never sounds like a keyboard).
-  The recording is not kept in git: put it at `onprem/tmp/video/keysrc/typing.wav` (mono or stereo, 44.1 kHz);
-  without it sfx.py falls back to the synthetic key.
-- Check the picture where typing is heard: the runner once stalled about 3 s in the middle of a line, and the
-  screen stood still while the keys kept sounding. record.js now cuts such stalls; typing in a terminal that is
-  not on screen is silent (the screen does not change during it).
-- Dimming a dark page needs about 50% black to be seen; on a light page 35% is enough.
-- Cards are drawn as a web page and filmed frame by frame with the animations paused and moved to each
-  frame's time: the motion is exact and the same every run, whatever the machine's load.
+- Never film a live browser: any stall of the machine is in the video, and filming slows what is filmed. Capture the
+  facts, draw the video afterwards.
+- Log events where they are decided; do not guess them from the picture.
+- One sound per character from synthesis sounded like a machine gun: each burst of typing plays an unbroken stretch of
+  a real recording (`onprem/tmp/video/keysrc/typing.wav`, 44.1 kHz, not in git; `click.wav` beside it).
+- Dimming a dark page needs about 50% black to be seen.
 - A two-line title that slides up inside a mask gets its second line cut mid-way: fade and lift it instead.

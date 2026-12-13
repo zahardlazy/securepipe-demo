@@ -119,7 +119,7 @@ for (const [i, s] of steps.entries()) {
     if (!s.done) { tag.set([s.kind, s.text]); sound(s.kind); }
     tagged = T;
   } else if (s.t === 'hold') {
-    const d = Math.max(0, Math.min(s.s, 2.4 - still)); still += d; T += d;
+    const d = Math.max(0, Math.min(s.s, 2.3 - still)); still += d; T += d;
   } else if (s.t === 'step') {
     stepped.set([s.n, s.name]);
   } else if (s.t === 'look') {

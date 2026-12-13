@@ -67,10 +67,16 @@ const TEXT = {
   // film.js plays these faster; the last picture is the one with the result.
   const watch = async (until, timeout = 1800) => {
     const a = now(), list = [];
+    const check = () => until().catch((e) => { if (e.fatal) throw e; return false; });
     for (;;) {
-      const done = await until().catch((e) => { if (e.fatal) throw e; return false; });
-      list.push([+(now() - a).toFixed(2), await shoot()]);
-      if (done) break;
+      // asked before and after the screenshot: a result that landed in between is photographed again, so the
+      // last picture is the first one that shows it
+      const before = await check(), at = +(now() - a).toFixed(2);
+      let f = await shoot();
+      const after = await check();
+      if (after && !before) f = await shoot();
+      list.push([at, f]);
+      if (before || after) break;
       if (now() - a > timeout) throw new Error('the console never showed the result');
       await sleep(400);
     }
@@ -82,7 +88,7 @@ const TEXT = {
     let found = null, asked = 0;
     await watch(async () => {
       if (now() - asked > 4) { asked = now(); const r = await ask(what, arg).catch(() => null); if (r?.pipeline?.id) found = r; }
-      if (!found || !['success', 'failed', 'canceled'].includes(found.pipeline.status)) return false;
+      if (!found) return false;
       const t = (await hero().innerText()).trim();
       return t.includes(`#${found.pipeline.id}`) && /^(Passed|Failed)\b/.test(t);
     });

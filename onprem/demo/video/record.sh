@@ -16,6 +16,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 PART=${1:?usage: record.sh build|attack|aws|join}
 mkdir -p ../../tmp/video
+# the lab's read-only credentials stay in the main checkout (also when this runs from a worktree)
+[ -f ../../dashboard/.env ] || export DASH_ENV="${DASH_ENV:-$HOME/securepipe-demo/onprem/dashboard/.env}"
 OUT="$(cd ../../tmp/video && pwd)"
 ME="$(id -u):$(id -g)"
 docker build -q -t sp-demo-recorder . >/dev/null
