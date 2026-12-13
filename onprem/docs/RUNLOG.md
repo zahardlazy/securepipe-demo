@@ -714,3 +714,6 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
   caption) have not had a new recording.
 - **Verify**: `bash onprem/demo/video/record.sh film build && bash onprem/demo/video/record.sh join`;
   output `onprem/tmp/video/securepipe-demo.mp4`.
+- **Checked on the final file** (212.4 s, 60 fps, 7 chapters, -17.0 LUFS, peak -1.1 dBFS): no still over 2.5 s
+  except the end card's hold (207.8-212.4 s). Pass/blocked sounds against the picture: the attack's BLOCKED output
+  changes the picture at 123.500 s, its sound at 123.485 s (one frame); the other nine checked on a before/after sheet.
