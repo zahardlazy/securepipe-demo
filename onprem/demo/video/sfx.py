@@ -304,7 +304,7 @@ if __name__ == "__main__":
         s = SOUND[kind]()
         i = int(t * SR)
         track[i:i + s.size] += s[: max(0, track.size - i)]
-    track = np.tanh(track * 2.25) / np.tanh(2.25) * 0.89            # soft limit: quiet sounds about +4 dB, peaks stay under -1 dBFS
+    track = np.tanh(track * 2.0) / np.tanh(2.0) * 0.89            # soft limit: quiet sounds about +4 dB, peaks stay under -1 dBFS
     pcm = (np.repeat(track[:, None], 2, axis=1) * 32767).astype(np.int16)
     with wave.open(sys.argv[2], "wb") as w:
         w.setnchannels(2); w.setsampwidth(2); w.setframerate(SR); w.writeframes(pcm.tobytes())

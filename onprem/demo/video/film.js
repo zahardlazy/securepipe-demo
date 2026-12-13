@@ -55,11 +55,18 @@ const fastForward = (real, d) => {
 // `still`: seconds of holding since the picture last changed, never more than 2.4; `landed`: a result has just
 // appeared, so its frame, tag and sound come in the same picture
 let still = 0, landed = false, tagged = -9;
+// time to read, as subtitle guides count it: at most 15 characters a second (English read by non-native viewers),
+// plus 0.8 s to find the line. The picture holds still meanwhile: a result or a log is meant to be looked at.
+// A page opened by a click (the log) stays at least 5 s.
+let capAt = 0, capNeed = 0, clickAt = -99;
+const read = (leaving) => { T = Math.max(T, capAt + capNeed, leaving ? clickAt + 5 : 0); if (leaving) clickAt = -99; };
 const text = (chunks, n) => chunks.slice(0, n + 1).map((c) => Buffer.from(c[1], 'base64').toString()).join('').replace(/\x1b\][^\x07]*\x07|\x1b\[[0-9;?]*[A-Za-z]|[\r\n]/g, '');
 for (const [i, s] of steps.entries()) {
   const next = steps[i + 1];
   if (!['hold', 'step', 'unmark', 'unzoom'].includes(s.t)) still = 0;
   if (!['mark', 'tag', 'cap'].includes(s.t)) landed = false;
+  if (s.t === 'card' || s.t === 'click' || (s.t === 'show' && layer.last()?.id !== s.id)) read(true);
+  else if (s.t === 'cap' && s.text !== cap.last()) read(false);
   if (s.t === 'card') {
     const c = s.card, len = c.kind === 'intro' ? s.s : s.s + 0.35;
     unfocus(); unmark();
@@ -73,7 +80,7 @@ for (const [i, s] of steps.entries()) {
     const prev = layer.last(), next = s.id;
     if (prev?.id !== next) {
       const hidden = cards.length && T - cards[cards.length - 1].end < 0.01;     // behind a card: no sound
-      layer.set({ id: next }, hidden ? T - 0.35 : T);     // behind a card: already there when the card leaves
+      layer.set({ id: next, a: hidden ? T - 0.35 : T }, hidden ? T - 0.35 : T);     // behind a card: already there when the card leaves
       if (prev && !hidden) sound(next === 'web' ? 'termclose' : 'termopen');
       if (next === 'web') { cursor.set({ from: [1896, 900], to: [1896, 900], a: T }); } else cursor.set(null);
       if (next !== 'web') tag.set(null);
@@ -86,8 +93,10 @@ for (const [i, s] of steps.entries()) {
   } else if (s.t === 'term') {
     const w = s.who;
     unmark(); T += 0.3;
-    for (const ch of s.cmd) { put(w, ch); sound('key'); T += 0.04 + 0.03 * rand(); }
-    T += 0.35; sound('enter');
+    // quick and even: about 28 characters a second, a long command in at most about 2.2 s
+    const per = Math.min(0.035, 2.2 / s.cmd.length);
+    for (const ch of s.cmd) { put(w, ch); sound('key'); T += per * (0.75 + 0.5 * rand()); }
+    T += 0.25; sound('enter');
     const last = s.chunks.length ? s.chunks[s.chunks.length - 1][0] : 0;
     // the result, when the direction after this command frames a line of it: the fast forward ends on that line
     let hit = -1;
@@ -115,16 +124,18 @@ for (const [i, s] of steps.entries()) {
     img.set(`file://${DIR}/${s.shots[s.shots.length - 1][1]}`);
     void a;
   } else if (s.t === 'cap') {
+    if (s.text !== cap.last()) { capAt = T; capNeed = s.text ? 0.8 + s.text.length / 15 : 0; }
     cap.set(s.text); if (T - tagged > 0.5) tag.set(null);
   } else if (s.t === 'tag') {
     if (!s.done) { tag.set([s.kind, s.text]); sound(s.kind); }
     tagged = T;
   } else if (s.t === 'hold') {
-    const d = Math.max(0, Math.min(s.s, 2.2 - still)); still += d; T += d;
+    T += s.s;
   } else if (s.t === 'step') {
     stepped.set([s.n, s.name]);
   } else if (s.t === 'look') {
     const [x, y, w, h] = s.box;
+    if (T - tagged < 0.1) T += 0.8;     // the result first, then where to look
     zoomTo(s.k, x + w / 2, y + h / 2);
     focus.set({ box: s.box, on: true, a: T }); sound('focus'); T += 0.5;
   } else if (s.t === 'unzoom') {
@@ -132,7 +143,7 @@ for (const [i, s] of steps.entries()) {
   } else if (s.t === 'click') {
     const from = cursor.last()?.to || [1896, 900];
     cursor.set({ from, to: [s.x, s.y], a: T }); T += 0.9;
-    sound('click'); ring.set({ x: s.x, y: s.y, a: T }); T += 0.6;
+    sound('click'); ring.set({ x: s.x, y: s.y, a: T }); T += 0.6; clickAt = T;
   } else if (s.t === 'mark') {
     if (!s.done) { T += landed ? 0 : 0.15; marked.set({ who: s.who, a: s.a, b: s.b, on: true, at: T }); sound('mark'); T += landed ? 0 : 0.3; }
   } else if (s.t === 'unmark') {

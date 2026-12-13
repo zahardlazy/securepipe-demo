@@ -29,15 +29,13 @@ body { width: 1920px; height: 1080px; overflow: hidden; background: #050506; fon
 #cards { position: absolute; inset: 0; width: 1920px; height: 1080px; border: 0; opacity: 0; z-index: 20; }
 </style></head><body>
 <div id="screen">
-  <div class="layer" id="web"><div id="zoom"><img id="app" alt=""><div id="focus"></div></div></div>
+  <div class="layer" id="web"><div id="zoom"><img id="app" alt=""><div id="focus"></div></div><div id="ring"></div><svg id="cur" viewBox="0 0 24 24"><path d="M4 2l15 12h-7l4 8-3 1.500-4-8-5 5z" fill="#18171d" stroke="#fff" stroke-width="1.500"/></svg></div>
   <div class="layer term" id="dev"><div class="win"><h2>Developer's machine</h2><div class="x"></div></div></div>
   <div class="layer term" id="rev"><div class="win"><h2>Reviewer's machine</h2><div class="x"></div></div></div>
   <div class="layer term bad" id="atk"><div class="win"><h2>Attacker's machine</h2><div class="x"></div></div></div>
   <div class="layer term" id="ops"><div class="win"><h2>On-call engineer's machine</h2><div class="x"></div></div></div>
   <div id="mark"></div>
 </div>
-<div id="ring"></div>
-<svg id="cur" viewBox="0 0 24 24"><path d="M4 2l15 12h-7l4 8-3 1.500-4-8-5 5z" fill="#18171d" stroke="#fff" stroke-width="1.500"/></svg>
 <div id="bar"><div id="parts"><i></i><i></i><i></i><i></i><i></i></div><div id="cap"></div><div id="side"><div id="ff">▶▶ Fast forward<b></b></div><div id="tag"></div></div></div>
 <iframe id="cards" src="cards.html"></iframe>
 <script src="file:///opt/node_modules/@xterm/xterm/lib/xterm.js"></script>

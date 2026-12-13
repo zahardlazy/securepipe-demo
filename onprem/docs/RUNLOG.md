@@ -717,3 +717,8 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
 - **Checked on the final file** (212.4 s, 60 fps, 7 chapters, -17.0 LUFS, peak -1.1 dBFS): no still over 2.5 s
   except the end card's hold (207.8-212.4 s). Pass/blocked sounds against the picture: the attack's BLOCKED output
   changes the picture at 123.500 s, its sound at 123.485 s (one frame); the other nine checked on a before/after sheet.
+- **Owner review, then redrawn** (no new lab run): typing faster (about 28 characters a second, a long command in
+  about 2.2 s); each caption holds for reading at 15 characters a second + 0.8 s (Netflix's English limit is 20 for
+  adults, 17 for children; 15 is our own choice for non-native viewers who also watch the screen); a page opened by a
+  click (the log) holds at least 5 s; 0.8 s on a result before zooming. Waiting is still fast-forwarded; holds for
+  reading stay still on purpose (16 holds of 2.7-5.2 s). Video 244.5 s, 60 fps, 7 chapters, -16.9 LUFS, peak -1.0 dBFS.
