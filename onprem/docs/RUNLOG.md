@@ -752,3 +752,13 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
   (ALLOWED), step 3 "no matching signatures found" (DENIED), step 5 AWS "DENY: no valid signature, SBOM, provenance,
   scan summary", ROLLBACK_SUCCESSFUL (DENIED). Notes give 10 min with step 2's wait covered, 14-17 min fully live.
   Slides 14 and 15 rendered and looked at; slide 1 still identical to v20.
+- **Live demo section checked against the 13 December video** (take-*/take.json, result.json, cards.html): slide 14
+  boxes now carry the video's part names (Vulnerable push, Fix and release, Attack, Response, AWS); slides 16-18 are
+  labelled STEP 1, STEP 2, STEPS 3 AND 4; slide 18 adds what parts 3 and 4 show: blocked in 0.2 s, the app answered
+  48 of 48 checks (runner.py probe, once a second), the attacker's retry refused (401). New slide 19 = step 5 / part
+  AWS (no backup slide existed): terminal lines from take-aws (deploy ALLOW, fake DENY, never started). Deck is now 29
+  slides: page numbers, Next/Previous of 18-20 and the slide 26 photo credit updated; agenda links unchanged
+  (they point at slides, not numbers). All links, numbers and notes checked by script; slides rendered and looked at.
+- **Seen, not explained**: the console's AWS page lists `DENY` for the signed digest sha256:4274a13e2658 at
+  2026-12-13T02:02:50Z, during the wake before the video take ("ECS rolled the deployment back", aws-wake.log). The
+  take's own deploy got ALLOW. Not on any slide.
