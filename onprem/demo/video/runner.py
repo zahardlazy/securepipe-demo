@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Host side of the demo recording: four real shells, and the page the recorder films.
+"""Host side of the demo recording: four real shells.
 
-The recorder names a command, the shell of that person types it and runs it for real. Only the commands in
-build() can be run. Listens on 127.0.0.1 and ends with the recorder. Credentials reach the shells through
+capture.js names a command, the shell of that person runs it for real and its output is noted with its times. Only the commands in
+build() can be run. Listens on 127.0.0.1 and ends with the capture. Credentials reach the shells through
 their environment or a private folder, never through the screen, and are removed at the end.
 """
 import base64
@@ -38,15 +38,12 @@ spec.loader.exec_module(rehearse)
 PORT, COLS, ROWS = 18097, 104, 17
 BRANCH = "release-1.1"
 IMG = f"harbor.lab.local/securepipe/app-hotfix:{time.strftime('%H%M')}"
-FONTS = ONPREM / "console/frontend/node_modules/@gitlab/fonts"
-FONT = {"mono": FONTS / "gitlab-mono/GitLabMono.woff2", "sans": FONTS / "gitlab-sans/GitLabSans.woff2"}
 DONE = re.compile(rb"\x1b\]777;(\d+)\x07")
 probe = {"ok": 0, "fail": 0, "on": False}
 
 
 def build(name, arg):
     return {
-        "clear": "clear",
         "version": "sed -i 's/\"version\": \"1.0\"/\"version\": \"1.1\"/' app/app.py",
         "library": 'echo "django==1.11.0" >> requirements.txt',
         "commit": 'git commit -qam "Release 1.1 with django" && git log --oneline -1',
@@ -64,12 +61,9 @@ def build(name, arg):
     }[name]
 
 
-typed = []  # when each key was typed: the video puts a key sound there
-
-
 class Shell:
     def __init__(self, prompt, cwd, env):
-        self.buf, self.lock = b"", threading.Lock()
+        self.buf, self.lock, self.log = b"", threading.Lock(), []
         self.pid, self.fd = pty.fork()
         if not self.pid:
             os.chdir(cwd)
@@ -83,28 +77,31 @@ class Shell:
     def read(self):
         try:
             while chunk := os.read(self.fd, 65536):
+                self.log.append((time.time(), len(self.buf)))
                 self.buf += chunk
         except OSError:
             pass
 
     def run(self, cmd, timeout=900):
         with self.lock:
-            start, seen = len(self.buf), len(DONE.findall(self.buf))
-            for ch in cmd:
-                typed.append([time.time(), "key"])
-                os.write(self.fd, ch.encode())
-                time.sleep(0.035)
-            time.sleep(0.5)
+            seen = len(DONE.findall(self.buf))
+            os.write(self.fd, cmd.encode())
+            time.sleep(0.4)             # the echo of the command; film.js types it on screen itself
+            start = len(self.buf)
             t0 = time.time()
-            typed.append([t0, "enter"])
             os.write(self.fd, b"\r")
             while len(DONE.findall(self.buf)) <= seen:
                 if time.time() - t0 > timeout:
                     raise TimeoutError(cmd)
                 time.sleep(0.05)
             took = time.time() - t0
-            out = re.sub(r"\x1b\][^\x07]*\x07|\x1b\[[0-9;?]*[A-Za-z]", "", self.buf[start:].decode("utf-8", "replace"))
-            return {"code": int(DONE.findall(self.buf)[-1]), "out": out, "seconds": took}
+            time.sleep(0.3)             # the next prompt
+            raw = self.buf
+            marks = [(t, at) for t, at in self.log if at >= start]
+            chunks = [[round(max(0.0, t - t0), 3), base64.b64encode(raw[at:(marks[i + 1][1] if i + 1 < len(marks) else len(raw))]).decode()]
+                      for i, (t, at) in enumerate(marks)]
+            out = re.sub(r"\x1b\][^\x07]*\x07|\x1b\[[0-9;?]*[A-Za-z]", "", raw[start:].decode("utf-8", "replace"))
+            return {"cmd": cmd, "code": int(DONE.findall(raw)[-1]), "out": out, "seconds": took, "chunks": chunks}
 
 
 def watch_app():
@@ -155,16 +152,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(403)
         parts = self.path.strip("/").split("/")
         try:
-            if parts == [""]:
-                return self.send((HERE / "stage.html").read_bytes(), "text/html; charset=utf-8")
-            if parts[0] == "font":
-                return self.send(FONT[parts[1]].read_bytes(), "font/woff2")
-            if parts[0] == "out":
-                return self.send(shells[parts[1]].buf[int(parts[2]):], "application/octet-stream")
             if parts[0] == "run":
                 return self.send(json.dumps(shells[parts[1]].run(build(parts[2], parts[3] if len(parts) > 3 else None))).encode())
-            if parts[0] == "typed":
-                return self.send(json.dumps(typed).encode())
             if parts[0] == "ask":
                 return self.send(json.dumps(query(parts[1], parts[2] if len(parts) > 2 else None)).encode())
         except BrokenPipeError:

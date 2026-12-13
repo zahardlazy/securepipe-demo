@@ -2,10 +2,9 @@
 
     python sfx.py events.json out.wav
 
-events.json comes from record.js: {"seconds": video length, "events": [[second, kind], ...]}, written by the
-stage and the runner at the moment each thing happened, so every sound lands on its action. Every sound is
-synthesised here (no sample files, nothing to license) and has its own fixed peak level, so the mix is the same
-each time. See STYLE.md for which action gets which sound, and why.
+events.json comes from film.js: {"seconds": video length, "events": [[second, kind], ...]}, written by film.js,
+which draws the picture from the same numbers, so every sound lands on its action. Typing and the mouse click are
+recordings (keysrc/, not in git); every other sound is synthesised here. Each has a fixed peak level. See STYLE.md for which action gets which sound, and why.
 """
 import json
 import sys
@@ -56,49 +55,16 @@ def sine(f, dur):
     return np.sin(2 * np.pi * np.cumsum(f) / SR)
 
 
-# ---- typing: a mechanical keyboard, "clack": a sharp tick, the plastic case ringing at a few pitches and a
-# small thud as the key bottoms out; then the softer, higher release. Every key a little different.
-def stroke(base, level, thud_f):
-    n = int(SR * 0.05)
-    x = np.arange(n) / SR
-    modes = [(base * (1 + 0.08 * rng.standard_normal()), 0.011, 1.0), (base * 1.62 * (1 + 0.05 * rng.standard_normal()), 0.007, 0.6),
-             (base * 2.45 * (1 + 0.05 * rng.standard_normal()), 0.004, 0.35)]
-    ring = sum(a * np.sin(2 * np.pi * f * x + rng.random() * 6.28) * np.exp(-x / d) for f, d, a in modes)
-    tick = band(rng.standard_normal(n), 2500, 9000) * env(n, 0.0002, 0.0012) * 1.4
-    thud = np.sin(2 * np.pi * thud_f * x) * env(n, 0.0008, 0.006) * 0.7
-    return peak(ring + tick + thud, level)
-
-
-def key():
-    down = stroke(1500 + rng.random() * 500, 0.24 * (0.8 + 0.4 * rng.random()), 160 + rng.random() * 40)
-    up = stroke(2000 + rng.random() * 600, 0.08, 220)
-    out = np.zeros(int(SR * 0.17))
-    out[:down.size] += down
-    i = int(SR * (0.07 + 0.04 * rng.random()))
-    out[i:i + up.size] += up
-    return out
-
-
-def enter():  # a bigger key: lower, heavier
-    down = stroke(1050, 0.34, 110)
-    up = stroke(1500, 0.12, 160)
-    out = np.zeros(int(SR * 0.2))
-    out[:down.size] += down
-    i = int(SR * 0.1)
-    out[i:i + up.size] += up
-    return out
-
-
-# ---- the real thing: a recording of typing (keysrc/typing.wav next to the events file, not kept in git).
+# ---- typing: a recording (keysrc/typing.wav next to the events file, not kept in git).
 # Each burst of typing in the video gets an unbroken stretch of the recording, as long as the text takes to
-# appear and cut between two keystrokes, so the rhythm is a person's. Without the file: the synthetic key above.
+# appear and cut between two keystrokes, so the rhythm is a person's.
 REC = {}
 
 
 def recording(folder):
     import os
     path = os.path.join(folder, "keysrc", "typing.wav")
-    if REC or not os.path.exists(path):
+    if REC:
         return REC
     with wave.open(path) as w:
         x = np.frombuffer(w.readframes(w.getnframes()), np.int16).astype(float) / 32768
@@ -158,79 +124,10 @@ def typing(events):
     return sorted([e for e in events if e[1] != "key"] + [[a, "burst", b - a + 0.04] for a, b in bursts])
 
 
-def results(events, motion):
-    """the pass / blocked sound when the green or red result appears on screen, not later with the tag: after a
-    fast forward ("ffend", smooth.py) look for the moment new red (blocked) or green (passed) shows up"""
-    import os
-    if not os.path.exists(motion):
-        return events
-    m = np.fromfile(motion, np.uint8).reshape(-1, 108, 192, 3).astype(np.int16)[:, :94]
-    R, G, B = m[..., 0], m[..., 1], m[..., 2]
-    red = ((R > 150) & (R - G > 70) & (B < 0.8 * R)).sum(axis=(1, 2))
-    green = ((G > 130) & (R < 0.6 * G) & (B > 0.6 * G)).sum(axis=(1, 2))
-    # first choice: the status badge of the latest pipeline on the overview turns from Running to Passed/Failed
-    br, bg, bb = R[:, 25:31, 40:58], G[:, 25:31, 40:58], B[:, 25:31, 40:58]
-    b_red = ((br > 120) & (br - bg > 50)).sum(axis=(1, 2)) > 20
-    b_blue = ((bb > 120) & (bb - br > 40)).sum(axis=(1, 2))
-    b_pass = (((bg > 110) & (bg - br > 40)).sum(axis=(1, 2)) > 30) & (b_blue < 35)
-    b_run = b_blue > 40
-    ends = sorted(t for t, k in events if k == "ffend")
-    used, out = set(), []
-    for e in sorted(events):
-        t, kind = e[0], e[1]
-        if kind in ("ok", "bad"):
-            prior = [x for x in ends if -0.5 <= t - x < 15 and x not in used]
-            if prior:
-                x = prior[-1]
-                used.add(x)
-                count = red if kind == "bad" else green
-                done = b_red if kind == "bad" else b_pass
-                i0 = max(0, int((x - 3.5) * 10))   # the result often shows while the fast forward slows down
-                span = range(i0 + 1, min(int((x + 4) * 10), len(count)))
-                hit = [i for i in span if done[i] and b_run[i0:i].any()] or [i for i in span if count[i] > count[i0] + 6]
-                t = hit[0] / 10 if hit else x
-                e = [t, kind]
-            else:   # a result printed in a terminal: when the output lands after the last Enter
-                enters = [x for x, k in events if k == "enter" and 0 < t - x < 15]
-                if enters:
-                    lo, hi = int(enters[-1] * 10) + 1, min(int(t * 10) + 1, len(m) - 1)
-                    diff = [np.abs(m[i] - m[i - 1]).mean() for i in range(lo, hi + 1)]
-                    big = [lo + j for j, v in enumerate(diff) if v > 0.5]
-                    if big:
-                        e = [big[-1] / 10, kind]
-        out.append(e)
-    return sorted(out)
-
-
-def unseen(events, motion):
-    """drop the bursts typed in a terminal that is not on screen (the filmed picture does not change at all),
-    and the Enter that ends each of them; motion is the grey 192x108, 10 fps copy record.sh makes"""
-    import os
-    if not os.path.exists(motion):
-        return events
-    m = np.fromfile(motion, np.uint8).reshape(-1, 108, 192, 3).mean(axis=3)
-    out, hidden = [], []
-    for e in events:
-        if e[1] == "show":   # which way: a terminal window (light title bar at the top left) or the console
-            i = min(int((e[0] + 0.6) * 10), len(m) - 1)
-            e = [e[0], "termopen" if m[i, 0:6, 0:40].mean() > 22 else "termclose"]
-        if e[1] == "burst":
-            i, j = int(e[0] * 10), int((e[0] + e[2]) * 10) + 2
-            if j < len(m) and np.abs(m[j] - m[i]).max() < 12:
-                hidden.append(e[0] + e[2])
-                continue
-        if e[1] == "enter" and any(0 <= e[0] - h < 0.8 for h in hidden):
-            continue
-        out.append(e)
-    return out
-
-
 def clicked(folder):
     """the owner's mouse click recording (keysrc/click.wav): press and release, from just before the press"""
     import os
     path = os.path.join(folder, "keysrc", "click.wav")
-    if not os.path.exists(path):
-        return None
     with wave.open(path) as w:
         x = np.frombuffer(w.readframes(w.getnframes()), np.int16).astype(float) / 32768
         if w.getnchannels() == 2:
@@ -253,38 +150,6 @@ def termclose():  # it closes: the same, falling and softer
     body = sine(np.geomspace(820, 260, n), 0.16)[:n] * env(n, 0.003, 0.05)
     air = band(rng.standard_normal(n), 1200, 5000) * env(n, 0.002, 0.03) * 0.2
     return peak(body + air, 0.18)
-
-
-def human(events):
-    """The runner types 28 characters a second; a person types 8 to 11, unevenly. Keys closer than 0.2 s form
-    one burst of typing; the burst gets strokes at a human pace over the same time, so sound and text agree."""
-    keys = sorted(t for t, k in events if k == "key")
-    rest = [e for e in events if e[1] != "key"]
-    bursts, out = [], []
-    for t in keys:
-        if bursts and t - bursts[-1][1] < 0.2:
-            bursts[-1][1] = t
-        else:
-            bursts.append([t, t])
-    for a, b in bursts:
-        t = a
-        while t <= b + 0.02:
-            out.append([t, "key"])
-            t += float(np.clip(rng.lognormal(np.log(0.105), 0.25), 0.075, 0.17))
-    return sorted(rest + out)
-
-
-# ---- mouse: two sharp, high ticks (press and release); nothing like a key
-def click():
-    def tick(level):
-        n = int(SR * 0.02)
-        return (band(rng.standard_normal(n), 3000, 9000) * env(n, 0.0002, 0.0018)
-                + np.sin(2 * np.pi * 2600 * np.arange(n) / SR) * env(n, 0.0002, 0.003) * 0.35) * level
-    out = np.zeros(int(SR * 0.12))
-    a, b = tick(1.0), tick(0.55)
-    out[:a.size] += a
-    out[int(SR * 0.075):int(SR * 0.075) + b.size] += b
-    return peak(out, 0.46)
 
 
 # ---- zoom: air that rises (in) or falls (out)
@@ -409,7 +274,7 @@ def cards(path):
 
 
 NOTES = [659.25, 739.99, 830.61, 987.77, 1108.73, 1318.51]   # the ticks rise along a pentatonic scale
-SOUND = {"key": key, "enter": enter, "click": click, "zoomin": zoomin, "zoomout": zoomout, "focus": pop, "mark": pop,
+SOUND = {"zoomin": zoomin, "zoomout": zoomout, "focus": pop, "mark": pop,
          "card": card, "show": show, "termopen": termopen, "termclose": termclose, "ok": ok, "bad": bad, "ff": ff, "swell": swell, "logo": logo, "pop": pop, "sparkle": sparkle,
          **{f"tick{k}": (lambda f=f: tick(f)) for k, f in enumerate(NOTES)}}
 GAP = {"key": 0.06, "termopen": 0.5, "termclose": 0.5, "enter": 0.2, "focus": 0.5, "mark": 0.5, "show": 0.5}   # never two of a kind closer than this
@@ -419,16 +284,13 @@ if __name__ == "__main__":
     track = np.zeros(int(SR * (d["seconds"] + 1.5)))
     last, counts = {}, {}
     import os
-    real = recording(os.path.dirname(os.path.abspath(sys.argv[1])))
-    if real:
-        SOUND["enter"] = lambda: one(True) * 1.15
-    mouse = clicked(os.path.dirname(os.path.abspath(sys.argv[1])))
-    if mouse is not None:
-        SOUND["click"] = lambda: mouse
+    folder = os.path.dirname(os.path.abspath(sys.argv[1]))
+    recording(folder)
+    SOUND["enter"] = lambda: one(True) * 1.15
+    mouse = clicked(folder)
+    SOUND["click"] = lambda: mouse
     evs = d["events"] + cards(sys.argv[1].replace("events-", "cards-"))
-    motion = sys.argv[1].replace("events-", "motion-").replace(".json", ".rgb")
-    evs = results(evs, motion)
-    for t, kind, *arg in (unseen(typing(evs), motion) if real else human(evs)):
+    for t, kind, *arg in typing(evs):
         if kind == "burst":
             s = stretch(arg[0])
             counts[kind] = counts.get(kind, 0) + 1

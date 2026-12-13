@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>film</title>
+<link rel="stylesheet" href="file:///opt/node_modules/@xterm/xterm/css/xterm.css">
+<style>
+@font-face { font-family: "GitLab Mono"; font-weight: 100 800; src: url(file:///onprem/console/frontend/node_modules/@gitlab/fonts/gitlab-mono/GitLabMono.woff2) format("woff2"); }
+@font-face { font-family: "GitLab Sans"; font-weight: 100 900; src: url(file:///onprem/console/frontend/node_modules/@gitlab/fonts/gitlab-sans/GitLabSans.woff2) format("woff2"); }
+/* no CSS animation or transition anywhere: film.js sets every value of every picture itself */
+* { box-sizing: border-box; margin: 0; }
+body { width: 1920px; height: 1080px; overflow: hidden; background: #050506; font-family: "GitLab Sans", sans-serif; font-weight: 500; color: #f4f4f6; }
+#screen { position: absolute; inset: 0 0 132px; overflow: hidden; }
+.layer { position: absolute; inset: 0; opacity: 0; }
+#zoom { position: relative; width: 1920px; height: 948px; transform-origin: 0 0; }
+#app { display: block; width: 1920px; height: 948px; }
+.term { padding: 28px 40px; } .term .win { position: relative; height: 100%; border: 1px solid #5a5863; border-radius: 12px; overflow: hidden; background: #18171d; }
+.term h2 { padding: 12px 24px; font-size: 28px; font-weight: 700; background: #28272d; border-bottom: 1px solid #3a383f; } .term.bad h2 { background: #7d1f2f; color: #fff; }
+.term .x { padding: 18px 24px; }
+#mark { position: absolute; border: 4px solid #f7b951; border-radius: 8px; box-shadow: 0 0 0 4000px rgba(5, 5, 6, .38); opacity: 0; z-index: 7; }
+#focus { position: absolute; border: 4px solid #f7b951; border-radius: 10px; box-shadow: 0 0 0 4000px rgba(5, 5, 6, .55); opacity: 0; z-index: 5; }
+#bar { position: absolute; left: 0; right: 0; bottom: 0; height: 132px; background: #050506; }
+#parts { position: absolute; left: 0; right: 0; top: 0; height: 38px; display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+#parts i { font-style: normal; border-top: 5px solid #3a383f; padding: 5px 0 0 16px; font-size: 21px; font-weight: 600; color: #6f6d77; white-space: nowrap; overflow: hidden; }
+#parts i.done { border-color: #8a8893; color: #a3a1aa; } #parts i.now { border-color: #f7b951; color: #f7b951; font-weight: 750; }
+#cap { position: absolute; left: 320px; right: 320px; top: 38px; bottom: 0; display: flex; align-items: center; justify-content: center; text-align: center; font-size: 37px; font-weight: 600; line-height: 1.25; color: #fff; text-wrap: balance; }
+#side { position: absolute; right: 30px; top: 38px; bottom: 0; display: flex; align-items: center; }
+#ff { display: none; text-align: center; font-size: 27px; font-weight: 700; color: #f7b951; font-variant-numeric: tabular-nums; } #ff b { display: block; font-size: 32px; color: #f4f4f6; }
+#tag { font-size: 30px; font-weight: 750; padding: 10px 18px; border-radius: 10px; color: #101014; display: none; white-space: nowrap; }
+#cur { position: absolute; left: 0; top: 0; width: 34px; height: 34px; z-index: 9; display: none; }
+#ring { position: absolute; width: 56px; height: 56px; margin: -28px 0 0 -28px; border: 4px solid #64a7e9; border-radius: 50%; opacity: 0; z-index: 8; }
+#cards { position: absolute; inset: 0; width: 1920px; height: 1080px; border: 0; opacity: 0; z-index: 20; }
+</style></head><body>
+<div id="screen">
+  <div class="layer" id="web"><div id="zoom"><img id="app" alt=""><div id="focus"></div></div></div>
+  <div class="layer term" id="dev"><div class="win"><h2>Developer's machine</h2><div class="x"></div></div></div>
+  <div class="layer term" id="rev"><div class="win"><h2>Reviewer's machine</h2><div class="x"></div></div></div>
+  <div class="layer term bad" id="atk"><div class="win"><h2>Attacker's machine</h2><div class="x"></div></div></div>
+  <div class="layer term" id="ops"><div class="win"><h2>On-call engineer's machine</h2><div class="x"></div></div></div>
+  <div id="mark"></div>
+</div>
+<div id="ring"></div>
+<svg id="cur" viewBox="0 0 24 24"><path d="M4 2l15 12h-7l4 8-3 1.500-4-8-5 5z" fill="#18171d" stroke="#fff" stroke-width="1.500"/></svg>
+<div id="bar"><div id="parts"><i></i><i></i><i></i><i></i><i></i></div><div id="cap"></div><div id="side"><div id="ff">▶▶ Fast forward<b></b></div><div id="tag"></div></div></div>
+<iframe id="cards" src="cards.html"></iframe>
+<script src="file:///opt/node_modules/@xterm/xterm/lib/xterm.js"></script>
+<script>
+const $ = (s) => document.querySelector(s);
+const NAMES = ['Vulnerable push', 'Fix and release', 'Attack', 'Response', 'AWS'];
+const terms = {}, done = {};
+let shown = '', card = -1;
+window.ready = async () => {
+  await Promise.all(['500 28px "GitLab Mono"', '750 28px "GitLab Mono"', '600 37px "GitLab Sans"', '750 30px "GitLab Sans"'].map((f) => document.fonts.load(f)));
+  for (const id of ['dev', 'rev', 'atk', 'ops']) {
+    terms[id] = new Terminal({ cols: 104, rows: 17, fontSize: 28, lineHeight: 1.2, fontWeight: 500, fontWeightBold: 750, fontFamily: '"GitLab Mono", monospace', cursorBlink: false, disableStdin: true,
+      theme: { background: '#18171d', foreground: '#f4f4f6', cursor: '#bfbfc3', green: '#35b597', brightGreen: '#35b597', red: '#fc7988', yellow: '#f7b951', blue: '#9dc8f2' } });
+    terms[id].open($(`#${id} .x`)); done[id] = 0;
+  }
+};
+// bring a terminal to the state after its first n writes (a null write clears it)
+async function feed(id, writes, n) {
+  const t = terms[id];
+  if (n < done[id]) { t.reset(); done[id] = 0; }
+  for (; done[id] < n; done[id]++) {
+    const w = writes[done[id]];
+    if (w === null) t.reset(); else await new Promise((r) => t.write(typeof w === 'string' ? w : Uint8Array.from(atob(w.b), (c) => c.charCodeAt(0)), r));
+  }
+}
+// draw a box around the lines of a terminal from the first that contains `a` to the last that contains `b`
+function mark(m) {
+  const el = $('#mark'); el.style.opacity = m ? m.o : 0; if (!m) return;
+  const t = terms[m.who], buf = t.buffer.active, lines = []; // a line the terminal wrapped over several rows counts as one
+  for (let y = 0; y < t.rows; y++) { const l = buf.getLine(buf.viewportY + y); if (!l) continue; if (l.isWrapped && lines.length) { const p = lines[lines.length - 1]; p.text += l.translateToString(true); p.to = y; } else lines.push({ text: l.translateToString(true), from: y, to: y }); }
+  const from = lines.findLast((l) => l.text.includes(m.a))?.from ?? -1, to = lines.findLast((l) => l.text.includes(m.b || m.a))?.to ?? -1;
+  if (from < 0 || to < from) throw new Error(`not on the screen: ${m.a}`);
+  const box = t.element.querySelector('.xterm-screen').getBoundingClientRect(), h = box.height / t.rows;
+  Object.assign(el.style, { left: `${box.left - 12}px`, width: `${box.width + 16}px`, top: `${box.top + from * h - 4}px`, height: `${(to - from + 1) * h + 8}px` });
+}
+// one picture: everything on it is given
+window.draw = async (s, writes) => {
+  for (const id of ['web', 'dev', 'rev', 'atk', 'ops']) $(`#${id}`).style.opacity = s.layers[id] || 0;
+  for (const id of ['dev', 'rev', 'atk', 'ops']) await feed(id, writes[id], s.terms[id]);
+  if (s.img && s.img !== shown) { shown = s.img; $('#app').src = s.img; await $('#app').decode(); }
+  const [k, tx, ty] = s.zoom; $('#zoom').style.transform = `translate(${tx}px, ${ty}px) scale(${k})`;
+  const f = $('#focus'); f.style.opacity = s.focus ? s.focus.o : 0;
+  if (s.focus) { const [x, y, w, h] = s.focus.box; Object.assign(f.style, { left: `${x - 10}px`, top: `${y - 10}px`, width: `${w + 20}px`, height: `${h + 20}px` }); }
+  mark(s.mark);
+  $('#cur').style.display = s.cursor ? 'block' : 'none'; if (s.cursor) $('#cur').style.transform = `translate(${s.cursor[0] - 5}px, ${s.cursor[1] - 3}px)`;
+  const r = $('#ring'); r.style.opacity = s.ring ? 1 - s.ring[2] : 0; if (s.ring) Object.assign(r.style, { left: `${s.ring[0]}px`, top: `${s.ring[1]}px`, transform: `scale(${0.3 + 0.9 * s.ring[2]})` });
+  const [n, name] = s.step; document.querySelectorAll('#parts i').forEach((e, i) => { e.className = !n ? '' : i + 1 < n ? 'done' : i + 1 === n ? 'now' : ''; e.textContent = `${i + 1} · ${NAMES[i]}${i + 1 === n && name ? ` — ${name}` : ''}`; });
+  if ($('#cap').textContent !== s.cap) $('#cap').textContent = s.cap;
+  $('#ff').style.display = s.ff === null ? 'none' : 'block'; if (s.ff !== null) $('#ff b').textContent = `${Math.floor(s.ff / 60)}:${(s.ff % 60).toFixed(1).padStart(4, '0')}`;
+  const tag = $('#tag'); tag.style.display = s.tag && s.ff === null ? 'block' : 'none'; if (s.tag) { tag.textContent = s.tag[1]; tag.style.background = s.tag[0] === 'ok' ? '#4cc7a9' : '#fc7988'; }
+  const c = $('#cards'); c.style.opacity = s.card ? s.card.o : 0;
+  if (s.card) {
+    const w = c.contentWindow;
+    if (card !== s.card.id) { card = s.card.id; w.build(s.card.data); await w.document.fonts.ready; }
+    w.seek(s.card.at);
+  }
+};
+</script></body></html>
