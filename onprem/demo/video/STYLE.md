@@ -51,6 +51,10 @@ when the console's latest pipeline is the one being waited for and shows Passed 
 holds 7 s and each part card 5 s, and their motion plays 1.4 times slower than designed. A terminal switch is
 the stage's plain cross-fade with an open / close sound; no popup. Do not dissolve fast-forward pictures: a still
 screen followed by a caption change turns into two captions on top of each other for seconds.
+No still screen lasts more than about 2.4 s outside the cards: the recorder waits for real things (a console
+refresh, a rollout, reading time), so `tighten.py` (record.sh, right after filming) keeps the first 2.4 s of every
+still stretch and cuts the rest; both sides of a cut are the same picture. Check a finished video for stills over
+the whole length, not at a few chosen moments.
 Our card covers the filmed card until the filmed one has faded into the next screen, then fades itself;
 fading earlier shows the filmed card's text under ours.
 The pass / blocked sound plays when the result appears (the overview's status badge turns green or red, or the
