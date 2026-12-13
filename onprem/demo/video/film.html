@@ -93,6 +93,7 @@ window.draw = async (s, writes) => {
     const w = c.contentWindow;
     if (card !== s.card.id) { card = s.card.id; w.build(s.card.data); await w.document.fonts.ready; }
     w.seek(s.card.at);
+    w.document.getElementById('stage').style.opacity = s.card.text;
   }
 };
 </script></body></html>

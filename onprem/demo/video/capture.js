@@ -201,7 +201,7 @@ const TEXT = {
       mark('ops', 'DENY', 'never started'); tag('bad', 'BLOCKED'); say('AWS refuses too: the fake image never started.'); hold(2.4);
       mark('ops', '"version"'); tag('ok', 'STILL RUNNING'); say('The app on AWS is still version 1.1.'); hold(1.4);
       // the console reads the same decisions back from AWS (the hook's log), read only
-      await open('');web();
+      await open(''); cap('The console shows the same two decisions, read from AWS.'); web();
       let asked = 0, seen = false;
       await watch(async () => {
         if (now() - asked > 7) {

@@ -696,3 +696,21 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
   - Takes: build #264 stopped at the gate, #265 passed, #266 released 1.1; attack and AWS passed; `restore.py` back to 1.0. Video 330 s, 7 chapters, −16.9 LUFS. Contact sheets of every card, fast forward, result and terminal switch: `tmp/video/shots/final/`.
   - On the way: WSL restarted on its own four times (21:16, 22:26, 22:33, 22:52), each time under load; cause not found (the WSL log is lost at each restart, Windows logs not read). RHDH, Grafana and blackbox were stopped during the takes and started again. After one restart, Harbor's own proxy (`nginx`) kept the old address of `core`, which had restarted on a new one, so logins went to jobservice (401 "should start with Harbor-Secret"): `docker restart nginx` fixed it. Follow-up: `up.sh` should restart Harbor's proxy after core is healthy.
 - **Video: long still screens cut** (owner: many places stand still). Measured on every frame (480x270 grey, a change is 6+ pixels moving by more than 40 levels, so one typed character counts): build had stills of 10.5 s after RELEASED and 7.6 s after `curl`, attack 10.9 s and 8.1 s, AWS 7 s, all from the recorder waiting for real things. New `demo/video/tighten.py`, run by `record.sh` right after filming (and `record.sh tighten P`): every still longer than 2.4 s keeps its first 2.4 s, the rest is cut up to the next change or the edge of a card; events are shifted, so cards and sounds follow. Applied to the current takes (originals in `tmp/video/take-before-tighten/`): 32 s, 33 s and 17 s removed. Check over the whole video: the longest still outside the cards is 2.63 s (just before card 4), the rest at most 2.43 s. Video 249 s, 7 chapters, −16.9 LUFS.
+
+## 2026-12-13 - Demo video: recorder rewritten, re-recorded
+
+- **Why** (owner): the old recorder filmed a live Chrome, so machine load showed as stutter, fast forwards looked like
+  skipped pictures, and each fix broke something else.
+- **New** (`demo/video/`): `capture.js` does everything for real and notes it (terminal output with its times, console
+  screenshots); `film.js` + `film.html` draw every picture at 60 fps from those notes. Removed `record.js`, `stage.html`,
+  `cards.js`, `tighten.py`. Same story, captions, card design and sounds. `record.sh film P` redraws without the lab.
+- **Takes** on the lab: pipeline #269 stopped at the gate, #270 passed, #271 released 1.1; attack and response passed
+  (incident #82, app answered 48/48); AWS allowed the signed image and denied the unsigned one. AWS put to sleep after.
+  `restore.py` run to release 1.0 again.
+- **Fixed by hand once**: the build take's notes ended two console waits a few seconds after the result was first on
+  screen; `take.json` was trimmed to the first such picture (`capture.js` now does this itself). One caption added to the
+  AWS take's notes for the switch to the console.
+- **Not verified**: nobody has listened to the audio; `capture.js` changes made after the takes (result picture, AWS
+  caption) have not had a new recording.
+- **Verify**: `bash onprem/demo/video/record.sh film build && bash onprem/demo/video/record.sh join`;
+  output `onprem/tmp/video/securepipe-demo.mp4`.

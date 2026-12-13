@@ -33,7 +33,7 @@ const zoomTo = (k, x = 960, y = 474) => {
   zoom.set({ from, to: view(k, x, y), a: T }); zk = k; T += 0.9;
 };
 const unfocus = () => { if (focus.last()?.on) focus.set({ ...focus.last(), on: false, a: T }); };
-const unmark = () => { if (marked.last()?.on) marked.set({ ...marked.last(), on: false, a: T }); };
+const unmark = () => { if (marked.last()?.on) marked.set({ ...marked.last(), on: false, at: T }); };   // `a`, `b`: the framed text
 
 // a wait of `real` seconds: how long it plays, and how real time maps into it: steady, then slowing over the
 // last tenth, so the moment the result lands is seen at nearly normal speed
@@ -63,6 +63,7 @@ for (const [i, s] of steps.entries()) {
   if (s.t === 'card') {
     const c = s.card, len = c.kind === 'intro' ? s.s : s.s + 0.35;
     unfocus(); unmark();
+    if (c.kind === 'end') T -= 0.65;     // the card's first moments are dark: they look like part of the last hold
     if (cards.length && T - cards[cards.length - 1].end < 0.01) T += 0.7;     // two cards in a row: one leaves, then the next comes
     cards.push({ kind: c.kind, n: c.n, data: { ...c }, start: T, end: T + len });
     if (c.kind === 'end') sound('card');
@@ -72,11 +73,11 @@ for (const [i, s] of steps.entries()) {
     const prev = layer.last(), next = s.id;
     if (prev?.id !== next) {
       const hidden = cards.length && T - cards[cards.length - 1].end < 0.01;     // behind a card: no sound
-      layer.set({ id: next, from: hidden ? null : prev?.id, a: hidden ? T - 0.35 : T });     // behind a card: at once, the old screen never shows
+      layer.set({ id: next }, hidden ? T - 0.35 : T);     // behind a card: already there when the card leaves
       if (prev && !hidden) sound(next === 'web' ? 'termclose' : 'termopen');
       if (next === 'web') { cursor.set({ from: [1896, 900], to: [1896, 900], a: T }); } else cursor.set(null);
       if (next !== 'web') tag.set(null);
-      if (next?.t !== 'tag' && steps[i + 1]?.t !== 'tag') T += hidden ? 0 : 0.35;
+      if (!hidden && steps[i + 1]?.t !== 'tag') T += 0.1;
     }
   } else if (s.t === 'shot') {
     img.set(`file://${DIR}/${s.f}`);
@@ -110,7 +111,7 @@ for (const [i, s] of steps.entries()) {
     const b = T; fastForward(real, d);
     for (const [at, f] of s.shots) img.set(`file://${DIR}/${f}`, b + (real <= d ? at : map(at)));
     // the last picture has the result: it lands exactly when the fast forward ends
-    T = b + Math.min(real, d);
+    T = b + (new Set(s.shots.map((x) => x[1])).size === 1 ? Math.min(real, 1.2) : Math.min(real, d));     // nothing moves: do not sit on it
     img.set(`file://${DIR}/${s.shots[s.shots.length - 1][1]}`);
     void a;
   } else if (s.t === 'cap') {
@@ -119,7 +120,7 @@ for (const [i, s] of steps.entries()) {
     if (!s.done) { tag.set([s.kind, s.text]); sound(s.kind); }
     tagged = T;
   } else if (s.t === 'hold') {
-    const d = Math.max(0, Math.min(s.s, 2.3 - still)); still += d; T += d;
+    const d = Math.max(0, Math.min(s.s, 2.2 - still)); still += d; T += d;
   } else if (s.t === 'step') {
     stepped.set([s.n, s.name]);
   } else if (s.t === 'look') {
@@ -146,15 +147,15 @@ const seconds = T;
 const fade = (o, t, d = 0.3) => (o.on ? clamp((t - (o.at ?? o.a)) / d) : 1 - clamp((t - o.a) / d));
 function state(t) {
   const l = layer.at(t), layers = {};
-  if (l) { const p = clamp((t - l.a) / 0.3); layers[l.id] = p; if (l.from && p < 1) layers[l.from] = 1; }
-  if (l && l.from && clamp((t - l.a) / 0.3) < 1) layers[l.from] = 1 - clamp((t - l.a) / 0.3);
+  if (l) layers[l.id] = 1;
   const z = zoom.at(t), f = focus.at(t), m = marked.at(t), c = cursor.at(t), r = ring.at(t), ff = ffc.at(t);
   const q = z ? ease(clamp((t - z.a) / 0.9)) : 0, cq = c ? ease(clamp((t - c.a) / 0.8)) : 0, rp = r ? (t - r.a) / 0.5 : 2;
   const card = cards.findLastIndex((x) => t >= x.start - (x.kind === 'intro' ? 0 : 0.35) && t < x.end + 0.35);
   let shown = null;
   if (card >= 0) {
     const x = cards[card], k = SLOW[x.kind], inn = x.start === 0 ? 1 : clamp((t - x.start + 0.35) / 0.35);
-    shown = { id: card, data: { ...x.data, dur: (x.end - x.start + 0.35) / k }, at: Math.max(0, t - x.start) / k, o: +Math.min(inn, 1 - clamp((t - x.end) / 0.35)).toFixed(3) };
+    shown = { id: card, data: { ...x.data, dur: (x.end - x.start + 0.35) / k }, at: Math.max(0, t - x.start) / k, o: +Math.min(inn, 1 - clamp((t - x.end) / 0.35)).toFixed(3),
+      text: x.kind === 'end' ? 1 : +(1 - clamp((t - x.end + 0.3) / 0.3)).toFixed(3) };     // its words leave before its backdrop does
   }
   return {
     layers, cap: cap.at(t), tag: tag.at(t), step: stepped.at(t), img: img.at(t), ff: ff ? +ff(t).toFixed(1) : null,
