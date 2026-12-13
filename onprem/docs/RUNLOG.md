@@ -745,3 +745,10 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
   `~/.config/fontconfig/fonts.conf`) in `~/.local/share/fonts`; Calibri -> Carlito. Slide 18's monospace lines have the
   same character counts as v20, so PowerPoint lays them out as in v20's PDF.
 - **Not verified**: the deck was not opened in PowerPoint; the QR code on slide 25 was not scanned.
+- **Fix (same day)**: slide 14 had 4 boxes with minute labels while `demo.sh` has 5 steps (steps 3 and 4 were merged).
+  Now 5 boxes, "Step 1" to "Step 5" (Push, Fix, Attack, Respond, Cloud), no times on the slide; the step times from
+  demo-script.md are in the notes. Slide 15 still showed the 6 December demo-kyverno.sh table (with a docker.io case
+  the demo does not run); its rows now are the demo's own results of 13 December: step 2 version 1.1 live 1/1 ready
+  (ALLOWED), step 3 "no matching signatures found" (DENIED), step 5 AWS "DENY: no valid signature, SBOM, provenance,
+  scan summary", ROLLBACK_SUCCESSFUL (DENIED). Notes give 10 min with step 2's wait covered, 14-17 min fully live.
+  Slides 14 and 15 rendered and looked at; slide 1 still identical to v20.
