@@ -722,3 +722,26 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
   adults, 17 for children; 15 is our own choice for non-native viewers who also watch the screen); a page opened by a
   click (the log) holds at least 5 s; 0.8 s on a result before zooming. Waiting is still fast-forwarded; holds for
   reading stay still on purpose (16 holds of 2.7-5.2 s). Video 244.5 s, 60 fps, 7 chapters, -16.9 LUFS, peak -1.0 dBFS.
+
+## 2026-12-13 - Slide deck v22: demo slides match the 13 December video and demo.sh
+
+- **What**: `onprem/tmp/deck22/make_v22.py` (not in git) builds `SecurePipe-C1NE10-Defense-v22.pptx` from v20 (worktree
+  great-mclean-077092, `onprem/tmp/deck/`). Slide 1 is byte-identical to v20 (slide, rels, notes, picture).
+- **Changed**: slide 2 cloud check 13 December; 3 agenda "Team" -> "Project" (section 6 is slides 19-22); 4 notes drop
+  "TO FILL"; 9 title "Three threats we block", notes say the live demo shows threats 2 and 3 only; 13 "GitLab run 271,
+  13 Dec 2026", notes 271 = 15/15 in 337 s, response 0.2 s / 16 s / 35 s; 14 plan follows `onprem/demo.sh` steps
+  (Push 3 min, Fix 10 min, Attack 2 min, Cloud 2 min, times from demo-script.md), backup video 4 min 04 s of 13 December;
+  15 notes: terminal + console, table is from demo-kyverno.sh 6 December; 16 pipeline #269 (new console shot);
+  17 pipeline #271 (new shot), MR 60, job times from GitLab rounded like the console: kaniko 24 s, syft 22 s,
+  trivy-image 36 s, sign 12 s, attest 17 s, verify 14 s, deploy 1 m 04 s; 18 incident #82, app-hotfix:0954, layer
+  520ee97ddf78, 01:54:50 / 01:55:06 / 01:55:25 / 01:55:26 UTC, 16 s / 35 s / 35 s; 23 notes add 13 December AWS run;
+  25 notes: repository is public (`gh repo view`); 28 adds slide 4 member photos.
+- **Sources**: GitLab API (pipelines 269/270/271, jobs, MR !60), console `/api/state` (incident #82),
+  `onprem/tmp/video/take-attack/take.json` (terminal output, kubectl 0.20 s), ffprobe of the backup video (244.5 s).
+- **Shots**: the console's "created ... ago" label was hidden before the two pipeline shots (it counts from the moment
+  of the shot, 8 h after the run); nothing else on the page was changed.
+- **Verify**: every slide rendered (`soffice --convert-to pdf`, `pdftoppm`) and looked at; nav links and notes on all
+  28 slides. Fonts for the preview: Gelasio (Georgia metrics) and Inconsolata (aliased for Consolas in
+  `~/.config/fontconfig/fonts.conf`) in `~/.local/share/fonts`; Calibri -> Carlito. Slide 18's monospace lines have the
+  same character counts as v20, so PowerPoint lays them out as in v20's PDF.
+- **Not verified**: the deck was not opened in PowerPoint; the QR code on slide 25 was not scanned.
