@@ -863,3 +863,5 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
   three parts checked. AWS put back to sleep; `restore.py` releases 1.0 again.
 - **Spoken script**: Mlo's part in `onprem/tmp/giai-thich/content_script.py` rewritten against `caps-*.json`, one
   block per caption window, no pause; rebuilt SecurePipe-script-bao-ve.docx/.pdf (not committed, `onprem/tmp/`).
+- **Back to 1.0**: `restore.py` -> MR !72 merged; main pipeline #302 failed once at semgrep with
+  `runner_system_failure` (not a finding); job retried, #302 passed, app answers 1.0 on :18080.
