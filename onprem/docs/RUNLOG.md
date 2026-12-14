@@ -807,3 +807,6 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
   sentences, plain transitions; Mlo's demo is mentioned once, in Hieu's handover. Checked against the Humanizer rules
   (github.com/blader/humanizer, SKILL.md) and by a script that greps the Vietnamese tells. 10 pages, rendered and
   looked at. Speech length: The 2.0, Phuc 2.5, Hieu 2.4 min plus clicks; not rehearsed aloud.
+- **Split changed (same day)**: The 2-7, Phuc 8-13, Hieu 14-25 in deck order (14-19 summarised in one or two
+  sentences each; slide 14 says once that Mlo does the live demo at the end), then Mlo: one opening line, the video,
+  slide 26. Speech length The 2.0, Phuc 2.9, Hieu 3.4 min (about 10 min with clicks). 11 pages rendered and looked at.
