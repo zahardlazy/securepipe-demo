@@ -825,3 +825,5 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
 - **Phuc script cut (2026-12-14)**: Phuc measured 6 min reading slides 10-17 (559 words, about 1.56 words/s, not the
   3.3 assumed). Slides 10-17 rewritten shorter, same facts as the slides: 331 words, about 3.5 min at his pace, no slide
   over about 35 s. The and Hieu parts unchanged. Rebuilt SecurePipe-script-bao-ve.docx/.pdf (10 pages).
+- **Slide 10 wording (2026-12-15)**: Phuc's line "Lab chạy trên một máy" removed; slide 10 shows 3 VLANs behind pfSense,
+  ops on the main host and a Machine 2 worker in VLAN 200. New line: VLAN production has a K3s worker on the second machine.
