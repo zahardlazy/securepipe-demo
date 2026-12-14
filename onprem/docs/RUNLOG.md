@@ -779,3 +779,12 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
   between two builds.
 - **Not verified**: the file was not opened in Microsoft Word (only LibreOffice); the transit key's `exportable` flag
   was not read, so the document only says the key is used inside Vault, not copied out.
+
+## 2026-12-14 - Short summary (Word), 5 pages
+
+- **What**: `onprem/tmp/giai-thich/SecurePipe-tom-tat.docx` (+ PDF), 5 A4 pages, plain Vietnamese: the system in three
+  sentences, the diagram, one table of what each component does and where its data comes from, how stale the data can
+  be, five control rules, the five demo steps (what is typed, what the screen shows, what it proves) with the five end
+  numbers, eight common questions, six known weak points. Same facts as the full document.
+- **Build**: `SHORT=1 python3 build.py <lib> SecurePipe-tom-tat.docx` from `content_short.py`. Not committed (`onprem/tmp/`).
+- **Verify**: all 5 PDF pages rendered (LibreOffice) and looked at. Not opened in Microsoft Word.
