@@ -822,3 +822,6 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
   New README.md (banner light/dark, badges, Mermaid flow, pipeline, secrets, VLANs, run steps, proof, docs, team) and
   SVG logo/banners in `onprem/docs/assets/`. Facts only from files on `main`; all relative links checked to exist.
   Verify: open the branch on GitHub in light and dark mode (checked with Playwright screenshots).
+- **Phuc script cut (2026-12-14)**: Phuc measured 6 min reading slides 10-17 (559 words, about 1.56 words/s, not the
+  3.3 assumed). Slides 10-17 rewritten shorter, same facts as the slides: 331 words, about 3.5 min at his pace, no slide
+  over about 35 s. The and Hieu parts unchanged. Rebuilt SecurePipe-script-bao-ve.docx/.pdf (10 pages).
