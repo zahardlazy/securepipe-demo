@@ -800,3 +800,10 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
 - **Check**: spoken length counted by script (about 500-570 syllables per presenter, 2.5-3 min of speech plus clicks);
   all 11 PDF pages rendered and looked at. Not rehearsed aloud; not opened in Microsoft Word.
 - **Build**: `SCRIPT=1 python3 build.py <lib> SecurePipe-script-bao-ve.docx` from `content_script.py`. Not committed.
+- **Rewrite (same day)**: the user rejected the first script as machine-written ("cài cửa hậu", the demo announced
+  four times). Root causes: metaphors from the non-technical explanation document reused in a talk to an IT council,
+  English notes translated line by line, template moves (rhetorical-question transitions, stated takeaways, one-two-three
+  on every slide, dashes, bold). Rewritten with the words on the slides (pipeline, image, digest, SBOM, CVE), short
+  sentences, plain transitions; Mlo's demo is mentioned once, in Hieu's handover. Checked against the Humanizer rules
+  (github.com/blader/humanizer, SKILL.md) and by a script that greps the Vietnamese tells. 10 pages, rendered and
+  looked at. Speech length: The 2.0, Phuc 2.5, Hieu 2.4 min plus clicks; not rehearsed aloud.
