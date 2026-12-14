@@ -788,3 +788,15 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
   numbers, eight common questions, six known weak points. Same facts as the full document.
 - **Build**: `SHORT=1 python3 build.py <lib> SecurePipe-tom-tat.docx` from `content_short.py`. Not committed (`onprem/tmp/`).
 - **Verify**: all 5 PDF pages rendered (LibreOffice) and looked at. Not opened in Microsoft Word.
+
+## 2026-12-14 - Spoken script for the defense (deck v22 + demo video)
+
+- **What**: `onprem/tmp/giai-thich/SecurePipe-script-bao-ve.docx` (+ PDF), 11 pages, Vietnamese, spoken style.
+  Order: The (slides 2-7), Phuc (8-12), Hieu (13, then jump to 20-25) about 10 minutes together; then Mlo: slide 14,
+  the 4:04 demo video, slide 15, slide 26. Every slide has its words, a target time and a transition sentence; the
+  demo part has one block per video segment (time code, what is on screen, what to say). Slides 16-19 stay as backup.
+- **Sources**: slide text and notes of `onprem/tmp/deck22/SecurePipe-C1NE10-Defense-v22.pptx`; video segment times from
+  `onprem/tmp/video/cards-*.json` and `events-*.json` (offsets 0 / 110.48 / 180.33 s) and the video contact sheets.
+- **Check**: spoken length counted by script (about 500-570 syllables per presenter, 2.5-3 min of speech plus clicks);
+  all 11 PDF pages rendered and looked at. Not rehearsed aloud; not opened in Microsoft Word.
+- **Build**: `SCRIPT=1 python3 build.py <lib> SecurePipe-script-bao-ve.docx` from `content_script.py`. Not committed.
