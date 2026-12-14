@@ -816,3 +816,5 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
   no weakness is spoken outside slide 25 (dropped: the slide 6 disclaimer, the slide 10 VLAN caveat, the +2.3 s on
   slide 13, "not a burndown" on 20, the planted flaws on 21, the G4 nuance on 24). Slide 21 and all script pages
   rendered and looked at. Not committed (`onprem/tmp/`).
+- **Even split (same day)**: 8 slides each: The 2-9, Phuc 10-17 (includes slide 14, which says Mlo does the live
+  demo at the end), Hieu 18-25. Speech The 2.7, Phuc 2.8, Hieu 2.2 min. Handover lines moved to slides 9 and 17.
