@@ -810,3 +810,9 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
 - **Split changed (same day)**: The 2-7, Phuc 8-13, Hieu 14-25 in deck order (14-19 summarised in one or two
   sentences each; slide 14 says once that Mlo does the live demo at the end), then Mlo: one opening line, the video,
   slide 26. Speech length The 2.0, Phuc 2.9, Hieu 3.4 min (about 10 min with clicks). 11 pages rendered and looked at.
+- **Deck v23 and script fixes (same day)**: `onprem/tmp/deck22/make_v23.py` makes v23 from v22: slide 21 loses the box
+  "5 planted flaws reviewed until 15 Jan 2027" (the table grows into the space) and the matching line of its notes;
+  the other 28 slides are byte-identical (XML compared). Script: "image xấu" (a calque of "bad image") replaced, and
+  no weakness is spoken outside slide 25 (dropped: the slide 6 disclaimer, the slide 10 VLAN caveat, the +2.3 s on
+  slide 13, "not a burndown" on 20, the planted flaws on 21, the G4 nuance on 24). Slide 21 and all script pages
+  rendered and looked at. Not committed (`onprem/tmp/`).
