@@ -39,16 +39,20 @@ SecurePipe closes that gap. Every image is scanned, built, described by an SBOM 
 ## How it works
 
 ```mermaid
-flowchart LR
-    DEV["Developer<br/>pre-commit Gitleaks<br/>signed commits"] --> GL["GitLab CE"]
+flowchart TB
+    DEV["Developer<br/>pre-commit Gitleaks, signed commits"] --> GL["GitLab CE"]
     GL --> CI["GitLab Runner<br/>scan + quality gate"]
     CI -->|"Kaniko push"| HB[("Harbor<br/>securepipe/*")]
-    CI -->|"id_token → 15 min token<br/>transit/sign"| VA["Vault<br/>transit key: cosign"]
+    CI <-->|"id_token → 15 min token<br/>transit/sign"| VA["Vault<br/>transit key: cosign"]
     CI -->|"deploy by digest"| K3S["K3s"]
-    HB -. pull .-> K3S
+    HB -. "pull" .-> K3S
     K3S --> KY{"Kyverno<br/>verifyImages"}
     KY -->|"signature + SBOM + provenance<br/>+ 0 Critical"| ALLOW(["ALLOW"])
     KY -->|"unsigned / unknown registry /<br/>Critical CVE / no scan evidence"| DENY(["DENY"])
+    classDef ok fill:#d1fae5,stroke:#059669,color:#064e3b
+    classDef bad fill:#fee2e2,stroke:#c9190b,color:#7f1d1d
+    class ALLOW ok
+    class DENY bad
 ```
 
 | Threat | Where it is stopped |
