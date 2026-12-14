@@ -98,8 +98,8 @@ need() {
 # 192.168.1.50 is not this machine and not the machine 1 it talks to.
 preflight_ranges() {
     install -d -m 700 "$STATE"
-    local rc=0
-    python3 - "$LAB_NETS" "${SSH_CLIENT%% *}" <<'PY' || rc=$?
+    local rc=0 ssh_peer=${SSH_CLIENT:-}   # unset when add-node runs it through docker exec
+    python3 - "$LAB_NETS" "${ssh_peer%% *}" <<'PY' || rc=$?
 import ipaddress, json, subprocess, sys
 lab = [ipaddress.ip_network(n) for n in sys.argv[1].split()]
 dev, dev_host = ipaddress.ip_network("192.168.1.0/24"), ipaddress.ip_address("192.168.1.50")

@@ -827,3 +827,16 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
   over about 35 s. The and Hieu parts unchanged. Rebuilt SecurePipe-script-bao-ve.docx/.pdf (10 pages).
 - **Slide 10 wording (2026-12-15)**: Phuc's line "Lab chạy trên một máy" removed; slide 10 shows 3 VLANs behind pfSense,
   ops on the main host and a Machine 2 worker in VLAN 200. New line: VLAN production has a K3s worker on the second machine.
+
+## 2026-12-15 - Lab brought back in line with slide 10 (VLANs, pfSense, machine 2)
+- **Why**: the 13/12 video was recorded with `securepipe-vlan` stopped (journal: stopped 2026-12-11 13:10, not started
+  again) and machine 2 off, while slide 10 shows three VLANs behind pfSense and a machine-2 worker.
+- **Done** (owner approved root): `systemctl start securepipe-vlan` (pfSense already running). Real machine 2 is gone, so
+  its stale NotReady node `sp-node-m2` was deleted and the rehearsal container joined under the same name:
+  `docker network create --subnet 172.30.0.0/24 sp-lan-sim`; `sp-m2sim` (ubuntu:24.04, privileged, 172.30.0.2,
+  volume `sp-m2sim-data-1215`); `multihost/add-node.sh docker sp-m2sim 172.30.0.2`.
+- **Fix**: `multihost/node.sh` read `SSH_CLIENT` under `set -u`; through `docker exec` it is unset and the join stopped
+  ("SSH_CLIENT: unbound variable"). Now `${SSH_CLIENT:-}`.
+- **Verified**: `tests/test_vlan_services.sh` (root) 26 PASS; `tests/test_pfsense_vm.sh` (root) 9 PASS; add-node: Ready
+  in 34 s, Harbor OPEN, Vault/GitLab/SonarQube/machine-1 BLOCKED, MTU 1370 OK; `verify-node.sh` 5 PASS / 0 FAIL.
+- **Not done yet**: AWS session expired (`aws login --profile securepipe` needed for the video's AWS part).
