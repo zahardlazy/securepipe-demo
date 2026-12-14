@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 320" width="1280" height="320" role="img" aria-label="SecurePipe: scan it, sign it, verify it">
+  <rect x="0.5" y="0.5" width="1279" height="319" rx="18" fill="#0f1115" stroke="#1f232b"/>
+  <g transform="translate(92 62) scale(4.4)">
+    <path d="M20 3 L35 9 V21 C35 31 28 38 20 41 C12 38 5 31 5 21 V9 Z" fill="#c9190b"/>
+    <path d="M13 22 L18 27 L28 16" stroke="#fff" stroke-width="3.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <text x="470" y="128" font-size="76" font-weight="800" letter-spacing="-1.5" fill="#f9fafb" font-family="Inter, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">SecurePipe</text>
+  <text x="472" y="172" font-size="26" fill="#9ca3af" font-family="Inter, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">Catching vulnerabilities before they ship.  <tspan fill="#f5b942" font-weight="700">Scan it. Sign it. Verify it.</tspan></text>
+  <line x1="470" y1="238" x2="1190" y2="238" stroke="#374151" stroke-width="3"/>
+  <circle cx="470" cy="238" r="9" fill="#f5b942"/><text x="470" y="272" text-anchor="middle" font-size="17" fill="#9ca3af" font-family="Inter, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">Commit</text><circle cx="614" cy="238" r="9" fill="#f5b942"/><text x="614" y="272" text-anchor="middle" font-size="17" fill="#9ca3af" font-family="Inter, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">Scan</text><circle cx="758" cy="238" r="9" fill="#f5b942"/><text x="758" y="272" text-anchor="middle" font-size="17" fill="#9ca3af" font-family="Inter, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">Gate</text><circle cx="902" cy="238" r="9" fill="#f5b942"/><text x="902" y="272" text-anchor="middle" font-size="17" fill="#9ca3af" font-family="Inter, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">Build</text><circle cx="1046" cy="238" r="9" fill="#f5b942"/><text x="1046" y="272" text-anchor="middle" font-size="17" fill="#9ca3af" font-family="Inter, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">Sign</text><circle cx="1190" cy="238" r="9" fill="#34d399"/><text x="1190" y="272" text-anchor="middle" font-size="17" fill="#9ca3af" font-family="Inter, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">Deploy</text>
+</svg>
