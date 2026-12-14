@@ -762,3 +762,20 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
 - **Seen, not explained**: the console's AWS page lists `DENY` for the signed digest sha256:4274a13e2658 at
   2026-12-13T02:02:50Z, during the wake before the video take ("ECS rolled the deployment back", aws-wake.log). The
   take's own deploy got ALLOW. Not on any slide.
+
+## 2026-12-14 - Explanation document (Word), plain Vietnamese
+
+- **What**: `onprem/tmp/giai-thich/SecurePipe-giai-thich.docx` (+ PDF), 55 A4 pages, written for non-technical readers:
+  what each component does, how it checks, where its data comes from, whether that data can be stale and how it is
+  updated; seven layers of control; the demo step by step (command typed, what the screen shows, what it means, why it
+  is done that way) with 22 frames from the 13 December video; 100 skeptical non-technical questions with full
+  answers; 18 limits stated plainly; glossary (plain word -> technical term), the 15 jobs of pipeline 271, sources.
+- **Sources of the facts**: job traces of pipelines 269/270/271 (`onprem/tmp/giai-thich/logs/`), Trivy DB metadata in
+  the runner cache (UpdatedAt 2026-12-12T07:06:32Z, scan ~18.5 h later), GitLab project/member settings, Vault audit
+  log, Kyverno policy, video frames.
+- **Build**: `onprem/tmp/giai-thich/run.sh` (python-docx; builds twice so the table of contents gets page numbers read
+  from the LibreOffice PDF by `find_pages.py`). Not committed (`onprem/tmp/`).
+- **Verify**: every page of the PDF rendered and looked at; 100 questions counted by script; TOC page numbers stable
+  between two builds.
+- **Not verified**: the file was not opened in Microsoft Word (only LibreOffice); the transit key's `exportable` flag
+  was not read, so the document only says the key is used inside Vault, not copied out.
