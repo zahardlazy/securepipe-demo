@@ -11,6 +11,7 @@
 # Before "build": the application is at version 1.0.
 # Before "attack" (after "build"): no admission-deny issue open (a second denial of the same workload opens no new one).
 # Before "aws" (after "attack"): scripts/aws-demo.sh up is done.
+# Once: login.sh (a person signs in to GitLab as reviewer1; the session is kept in ~/secrets/browser).
 # After: "python3 onprem/demo/video/restore.py" releases 1.0 again.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -45,6 +46,9 @@ fi
 bash ../../console/start.sh start
 VERSION=1.0; [ "$PART" = build ] || VERSION=1.1
 curl -sf http://127.0.0.1:18080/ | grep -q "\"$VERSION\"" || { echo "ERROR: the application must answer version $VERSION on 18080 (demo/start-gui.sh)" >&2; exit 1; }
-python3 runner.py docker run --rm --network host --ipc host --user "$ME" -e HOME=/tmp -e PART="$PART" ${NO_AWS:+-e NO_AWS=1} -v "$PWD:/w:ro" -v "$OUT:/out" sp-demo-recorder node /w/capture.js
+# the reviewer's GitLab session (login.sh) and the lab CA, for the GitLab pages
+[ -f "$HOME/secrets/browser/gitlab-reviewer1.json" ] || { echo "ERROR: no GitLab session: run demo/video/login.sh once" >&2; exit 1; }
+PART=$PART python3 runner.py docker run --rm --network host --ipc host --user "$ME" -e HOME=/tmp -e PART="$PART" ${NO_AWS:+-e NO_AWS=1} \
+    -v "$PWD:/w:ro" -v "$OUT:/out" -v "$HOME/lab-certs/lab-rootCA.pem:/ca.pem:ro" -v "$HOME/secrets/browser:/state:ro" sp-demo-recorder node /w/capture.js
 film "$PART"
 sound "$PART"

@@ -840,3 +840,26 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
 - **Verified**: `tests/test_vlan_services.sh` (root) 26 PASS; `tests/test_pfsense_vm.sh` (root) 9 PASS; add-node: Ready
   in 34 s, Harbor OPEN, Vault/GitLab/SonarQube/machine-1 BLOCKED, MTU 1370 OK; `verify-node.sh` 5 PASS / 0 FAIL.
 - **Not done yet**: AWS session expired (`aws login --profile securepipe` needed for the video's AWS part).
+
+## 2026-12-15 - Demo video re-recorded on the slide-10 system
+- **Why**: the 13/12 video ran without VLANs and machine 2, and showed demo helpers (`demo.sh`, `incident.py`,
+  `fake`) on screen. Re-recorded with real tools only, each actor at its real place in the network.
+- **Recorder changes** (`onprem/demo/video`): dev1 shell runs inside netns `sp-dev` (VLAN 10, through pfSense) via
+  an rc file (wsl.exe mangles quoted args; the shell answers its cursor query); `nc` shows only GitLab is reachable;
+  the edit is done off screen and shown with `git diff -U0`; reviewer1 approves and merges in GitLab web (session
+  saved by `login.sh` -> `~/secrets/browser`, the owner signs in by hand); the attacker is root on `sp-m2sim`
+  (node `sp-node-m2`, VLAN 200) and pushes with `skopeo` (containerd's monolithic PUT loses its body through Harbor:
+  "ContentLength=16 with Body length 0"), then `kubectl set image`; on-call uses `curl` on the Harbor API,
+  `scripts/rotate-credentials.py --all` and closes the incident in GitLab web; AWS part uses `scripts/promote-aws.sh`
+  then plain `docker`/`aws` commands (ECR credential helper so no account ID is printed). "RELEASED" waits until the
+  console's Live step is Healthy. film.js writes `caps-P.json` (caption/tag/window timings for the spoken script).
+- **Moved**: `onprem/demo/incident.py` -> `onprem/scripts/incident.py`; `demo.py` and `docs/demo-script.md` follow.
+- **Result**: `onprem/tmp/video/securepipe-demo.mp4`, 4:55, 1920x1080, 60 fps. Pipelines #298 (blocked, 4 critical
+  CVEs in django 1.11.0), #299 (passed), MR !71 merged by reviewer1, #300 released 1.1; Kyverno denied in 0.4 s;
+  incident #88 reported after 7 s, resolved after 33 s; app answered 45/45 during the attack; AWS: ALLOW for the
+  signed image, DENY for the unsigned one (task definition revision 47, removed after the take).
+- **Verify**: `cd onprem/demo/video && bash record.sh build|attack|aws` (lab + AWS awake), `bash record.sh join`;
+  take.json scanned for the account ID, `sp-demo-`, `SEEDED`, demo helper names: none found. Contact sheets of all
+  three parts checked. AWS put back to sleep; `restore.py` releases 1.0 again.
+- **Spoken script**: Mlo's part in `onprem/tmp/giai-thich/content_script.py` rewritten against `caps-*.json`, one
+  block per caption window, no pause; rebuilt SecurePipe-script-bao-ve.docx/.pdf (not committed, `onprem/tmp/`).

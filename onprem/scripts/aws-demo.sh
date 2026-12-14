@@ -11,6 +11,7 @@
 #            image, IAM, OIDC trust and network for the next "up"
 #   destroy  remove everything
 #   status   what is running
+#   env      the names a shell needs (profile, region, ECR repository, load balancer)
 #   logs     what the admission hook decided and how each ECS deployment ended
 #            (default: last 48 hours; logs 2026-12-12 for one UTC day). Read only.
 #
@@ -377,6 +378,7 @@ case "${1:-}" in
         aws logs delete-log-group --region "$REGION" \
             --log-group-name "/aws/ecs/containerinsights/$PREFIX-cluster/performance" 2>/dev/null || true ;;
     status) status ;;
+    env) printf 'PROFILE=%s\nREGION=%s\nPREFIX=%s\nREPO=%s\nALB=%s\n' "$PROFILE" "$REGION" "$PREFIX" "$(out ecr_repository_url)" "$(out alb_dns_name)" ;;
     logs) logs "${2:-}" ;;
     *) die "usage: $0 {up|wake|deploy|hook|fake|sleep|destroy|status|logs}" ;;
 esac

@@ -14,6 +14,7 @@ the Kyverno policy if it differs.
 
   rotate-credentials.py bootstrap   one-off: Vault policy and renewable token
   rotate-credentials.py             rotate and reconcile
+  rotate-credentials.py --all       renew both robots at once (after a leak)
 """
 import base64, json, ssl, subprocess, sys, urllib.error, urllib.request
 from pathlib import Path
@@ -124,6 +125,11 @@ def reconcile_key():
 if __name__ == "__main__":
     if sys.argv[1:] == ["bootstrap"]:
         bootstrap()
+    elif sys.argv[1:] == ["--all"]:   # incident: renew both robots now, so no secret read before this works
+        vault("/auth/token/renew-self", "POST", {})
+        for _ in ROBOTS:
+            rotate()
+        reconcile_key()
     else:
         vault("/auth/token/renew-self", "POST", {})
         rotate()

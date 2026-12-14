@@ -9,8 +9,9 @@ const { spawn, execFileSync } = require('child_process');
 
 const P = process.argv[2], OUT = '/out', DIR = `${OUT}/take-${P}`, FPS = 60;
 const steps = JSON.parse(fs.readFileSync(`${DIR}/take.json`));
-const WHO = ['dev', 'rev', 'atk', 'ops'], PROMPT = { dev: 'dev1@laptop', rev: 'reviewer1@office', atk: 'attacker@unknown', ops: 'operator@securepipe' };
-const prompt = (w) => `\x1b[1;32m${PROMPT[w]}\x1b[0m $ `;
+// as runner.py names them: mallory is root on machine 2 in the attack, and on her own machine for AWS
+const WHO = ['dev', 'rev', 'atk', 'ops'], PROMPT = { dev: 'dev1@laptop', rev: 'reviewer1@office', atk: P === 'attack' ? 'root@sp-node-m2' : 'mallory@unknown', ops: 'oncall@ops01' };
+const prompt = (w) => `\x1b[1;32m${PROMPT[w]}\x1b[0m ${PROMPT[w].startsWith('root@') ? '#' : '$'} `;
 const SLOW = { intro: 1.4, part: 1.4, end: 1 };     // the cards play their motion this much slower
 
 // ---------------- the timeline ----------------
@@ -18,7 +19,7 @@ let T = 0, seed = 7;
 const rand = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
 const events = [], cards = [];
 const sound = (kind, at = T) => events.push([+at.toFixed(3), kind]);
-const track = (v) => { const k = [[0, v]]; return { set: (x, at = T) => k.push([at, x]), at: (t) => { let r = k[0][1]; for (const [a, x] of k) { if (a > t) break; r = x; } return r; }, last: () => k[k.length - 1][1] }; };
+const track = (v) => { const k = [[0, v]]; return { set: (x, at = T) => k.push([at, x]), at: (t) => { let r = k[0][1]; for (const [a, x] of k) { if (a > t) break; r = x; } return r; }, last: () => k[k.length - 1][1], keys: k }; };
 const layer = track(null), cap = track(''), tag = track(null), stepped = track([0, '']), img = track(''), ffc = track(null);
 const zoom = track(null), focus = track(null), marked = track(null), cursor = track(null), ring = track(null);
 const writes = Object.fromEntries(WHO.map((w) => [w, []])), written = Object.fromEntries(WHO.map((w) => [w, track(0)]));
@@ -186,6 +187,8 @@ async function segment(browser, from, to, file) {
   const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
   page.on('pageerror', (e) => console.error(e.message));
   await page.goto('file:///w/film.html', { waitUntil: 'load' });
+  // in the attack the red terminal is machine 2 itself (root on it); for AWS it is the attacker's own machine
+  if (P === 'attack') await page.evaluate(() => { document.querySelector('#atk h2').textContent = 'Machine 2 · sp-node-m2 · VLAN 200 (compromised)'; });
   await page.evaluate(() => window.ready());
   const cdp = await page.context().newCDPSession(page);
   const enc = spawn('ffmpeg', ['-v', 'error', '-y', '-f', 'image2pipe', '-framerate', String(FPS), '-i', '-', '-c:v', 'libx264', '-crf', '18', '-preset', 'medium',
@@ -229,5 +232,8 @@ async function segment(browser, from, to, file) {
   }
   await b2.close();
   fs.writeFileSync(`${OUT}/cards-${P}.json`, JSON.stringify(beats));
+  // when each caption, tag and window appears: the timings the spoken script is written against
+  const at = (tr) => tr.keys.map(([t, x]) => [+t.toFixed(2), x]);
+  fs.writeFileSync(`${OUT}/caps-${P}.json`, JSON.stringify({ cap: at(cap), tag: at(tag), layer: at(layer) }));
   console.log(JSON.stringify({ take: P, seconds: +seconds.toFixed(1) }));
 })().catch((e) => { console.error('FAILED', e.message); process.exit(1); });

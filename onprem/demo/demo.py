@@ -264,7 +264,7 @@ def step4():
     st = load()
     if not st.get("incident"):
         bad("run step 3 first")
-    run("ops", f"python3 demo/incident.py respond {st['incident']}")
+    run("ops", f"python3 scripts/incident.py respond {st['incident']}")
     look("The incident moves to Resolved, with who acted and after how long")
     print(f"{D}  The stolen password was changed, so the second try fails at the door:{X}")
     code, out = run("atk", f"docker push {st['image']}", expect=None)

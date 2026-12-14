@@ -15,7 +15,7 @@ Màn hình: terminal bên trái (phóng to chữ bằng Ctrl +), console http://
 | `onprem/demo.sh 1` | dev1 thêm `django==1.11.0`, commit, `git push -o merge_request.create` | Overview: ai gửi, commit nào, đang ở bước nào; dừng ở Gate; bấm bước đỏ → *View log* | 2-3' |
 | `onprem/demo.sh 2` | dev1 bỏ django, push; reviewer1 duyệt (`demo/review.py approve`); pipeline `main` build, ký, deploy; `curl` thấy 1.1 | Build, Sign, Deploy xanh dần; Images: chữ ký, SBOM, provenance | 8-10' |
 | `onprem/demo.sh 3` | Kẻ tấn công có mật khẩu kho bị lộ: `docker push` (kho nhận), `kubectl set image` (cluster từ chối) | Open incidents: sự cố mới, image nào, vì sao | 1' |
-| `onprem/demo.sh 4` | Người vận hành `demo/incident.py respond`; kẻ tấn công push lại và bị từ chối | Sự cố chuyển *Resolved*, ai xử lý, sau bao lâu | 1' |
+| `onprem/demo.sh 4` | Người vận hành `scripts/incident.py respond`; kẻ tấn công push lại và bị từ chối | Sự cố chuyển *Resolved*, ai xử lý, sau bao lâu | 1' |
 | `onprem/demo.sh 5` | AWS: chạy image đã ký, từ chối image không ký, rồi cho ngủ (hết tính tiền theo giờ). Nếu AWS đang ngủ, tự đánh thức (cần bấm duyệt 1 lần trên GitHub) | Kết quả in ở terminal | 2' (thêm ~6' nếu phải đánh thức) |
 | `onprem/demo.sh reset` | Đóng merge request và sự cố còn mở, phát hành lại bản 1.0 | | ~10' |
 
