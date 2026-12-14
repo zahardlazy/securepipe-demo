@@ -13,14 +13,14 @@ const get = async (u) => { const r = await fetch(u); if (!r.ok) throw new Error(
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const now = () => Date.now() / 1000;
 const seconds = (a, b) => Math.round((new Date(b) - new Date(a)) / 1000);
-const human = (s) => (s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`);
+const human = (s) => (s < 60 ? `${s} giây` : `${Math.floor(s / 60)} phút ${s % 60} giây`);
 
 const TEXT = {
-  1: ['Push', 'dev1 sends release 1.1 from the workstation in VLAN 10.'],
-  2: ['Fix, review, release', 'The merge request goes through review, then the main pipeline.'],
-  3: ['Machine 2 is compromised', 'Root on a production worker, with the CI registry secret and a kubeconfig.'],
-  4: ['Incident response', 'On-call removes the image and renews the registry secrets.'],
-  5: ['AWS', 'The same signed image on Amazon ECS in Sydney, behind the same check.'],
+  1: ['Push', 'dev1 gửi bản 1.1 từ laptop trong VLAN 10.'],
+  2: ['Sửa, review, release', 'Merge request qua review, rồi chạy pipeline trên main.'],
+  3: ['Máy 2 bị chiếm', 'Có root trên một worker production, kèm secret registry của CI và kubeconfig.'],
+  4: ['Xử lý sự cố', 'On-call xóa image và đổi secret registry.'],
+  5: ['AWS', 'Cùng image đã ký chạy trên Amazon ECS ở Sydney, qua cùng một bước kiểm tra.'],
 };
 
 (async () => {
@@ -110,44 +110,49 @@ const TEXT = {
   const keep = (o) => fs.writeFileSync(RESULT, JSON.stringify({ ...(fs.existsSync(RESULT) ? JSON.parse(fs.readFileSync(RESULT)) : {}), ...o }));
 
   if (PART === 'build') {
-    add('card', { card: { kind: 'intro', title: 'SecurePipe', text: 'From a push to a running release, and a compromised production machine', team: 'TEAM C1NE.10' }, s: 7 });
+    add('card', { card: { kind: 'intro', title: 'SecurePipe', text: 'Từ một lần push tới bản release đang chạy, và một máy production bị chiếm', team: 'NHÓM C1NE.10' }, s: 7 });
 
     // ---- 1. dev1, in VLAN 10, sends release 1.1 with a vulnerable dependency
-    part(1); desk('dev'); step(1, 'Workstation');
-    cap('dev1 works on a laptop in VLAN 10. pfSense lets it reach GitLab, nothing else.'); hold(1);
+    part(1); desk('dev'); step(1, 'Máy dev');
+    cap('Laptop của dev1 nằm trong VLAN 10. pfSense chỉ cho nó vào GitLab.'); hold(1);
     const net = await run('dev', 'nc');
     must(/gitlab\.lab\.local[^\n]*succeeded/.test(net.out) && /vault\.lab\.local[^\n]*timed out/.test(net.out)
       && /harbor\.lab\.local[^\n]*timed out/.test(net.out) && /192\.168\.20\.100[^\n]*timed out/.test(net.out), 'VLAN 10 reaches GitLab only');
-    mark('dev', 'succeeded'); tag('ok', 'GITLAB ONLY'); hold(2.4);
+    mark('dev', 'succeeded'); tag('ok', 'CHỈ GITLAB'); hold(2.4);
     step(1, 'Push');
     await ask('edit', 'release');
-    cap('Release 1.1: the version, and one new dependency.'); hold(0.8);
+    cap('Bản 1.1: đổi version và thêm một thư viện mới.'); hold(0.8);
     await run('dev', 'diff'); mark('dev', 'django==1.11.0'); hold(2.2);
     await run('dev', 'commit');
-    cap('Push to GitLab, with a merge request.');
+    cap('Push lên GitLab, kèm merge request.');
     const push = await run('dev', 'push'); if (push.code !== 0) console.log(push.out.slice(-1500)); must(push.code === 0, 'developer push'); hold(2);
 
-    await open(''); await hero().getByText('Release 1.1 with django').waitFor({ timeout: 90000 }); await shot(); web(); step(1, 'Checks');
-    say('The console sees it at once: who pushed, which commit, which stage is running.');
+    await open(''); await hero().getByText('Release 1.1 with django').waitFor({ timeout: 90000 }); await shot(); web(); step(1, 'Kiểm tra');
+    say('Console thấy ngay: ai push, commit nào, đang chạy stage nào.');
     const bad = await pipeline('mr'); must(bad.pipeline.status === 'failed', `pipeline #${bad.pipeline.id} stopped`);
-    cap('Stopped at quality-gate: 4 critical vulnerabilities in django 1.11.0.'); tag('bad', 'BLOCKED');
+    cap('Dừng ở quality-gate: django 1.11.0 có 4 lỗ hổng critical.'); tag('bad', 'BỊ CHẶN');
     await look(page.locator('.hero .why'), 1.25); hold(2.4);
-    cap('The log of the failed job.'); hold(0.8);
+    cap('Mở log của job bị lỗi.'); hold(0.8);
     await click(page.locator('.hero .why a')); await page.locator('.ln.err').first().waitFor({ timeout: 30000 }); await sleep(800); await shot();
-    say('It opens at the first error. Nothing was built or deployed.');
+    // the red lines are small on the whole page: zoom onto them so they can be read
+    const errs = page.locator('.ln.err'), eb = [];
+    for (let k = 0; k < Math.min(5, await errs.count()); k++) eb.push(await box(errs.nth(k)));
+    const ex = Math.min(...eb.map((b) => b[0])), ey = Math.min(...eb.map((b) => b[1]));
+    add('look', { box: [ex, ey, Math.max(...eb.map((b) => b[0] + b[2])) - ex, Math.max(...eb.map((b) => b[1] + b[3])) - ey], k: 1.6 });
+    say('Log mở ngay dòng lỗi đầu tiên. Chưa có gì được build hay deploy.');
 
     // ---- 2. the fix, the review in GitLab, the release
-    part(2); desk('dev'); step(2, 'Fix');
+    part(2); desk('dev'); step(2, 'Sửa');
     await ask('edit', 'fix');
-    cap('dev1 drops the dependency.'); hold(0.8);
+    cap('dev1 bỏ thư viện django.'); hold(0.8);
     await run('dev', 'diff'); hold(1.2);
     await run('dev', 'fix'); const p2 = await run('dev', 'push2'); must(p2.code === 0, 'second push'); hold(1.5);
     await open(''); await hero().getByText('Remove vulnerable django').waitFor({ timeout: 90000 }); await shot(); web();
-    say('The pipeline checks everything again.', 1.8);
+    say('Pipeline kiểm tra lại từ đầu.', 1.8);
     const good = await pipeline('mr'); must(good.pipeline.status === 'success', `pipeline #${good.pipeline.id} passed`);
-    cap('Every check passes.'); tag('ok', 'PASSED'); hold(2.2);
+    cap('Qua hết các bước kiểm tra.'); tag('ok', 'ĐẠT'); hold(2.2);
     step(2, 'Review');
-    cap('An author cannot approve their own change. reviewer1 reviews it in GitLab.');
+    cap('Người viết code không tự approve được. reviewer1 review trên GitLab.');
     const approve = gl.getByRole('button', { name: 'Approve', exact: true });
     await openGL(`${MR}/${good.iid}`, approve); await look(approve, 1.3); hold(1);
     await click(approve); await gl.getByText(/Approved by/).first().waitFor({ timeout: 30000 }); await sleep(1500); await shot();
@@ -158,19 +163,19 @@ const TEXT = {
     for (let n = 0; n < 45 && !merged; n++) { merged = (await ask('main', good.iid)).state === 'merged'; if (!merged) await sleep(2000); }
     must(merged, `MR !${good.iid} merged by reviewer1`);
     await gl.reload(); await gl.getByText(/Merged by/).first().waitFor({ timeout: 60000 }); await sleep(1500); await shot();
-    say('Approved and merged into main.', 1.8);
+    say('Đã approve và merge vào main.', 1.8);
     await open(''); await hero().getByText(/Merge branch/).waitFor({ timeout: 90000 }); await shot(); web(); step(2, 'Release');
-    say('On main, the pipeline builds the image, signs it, then deploys it.');
+    say('Trên main, pipeline build image, ký rồi deploy.');
     const rel = await pipeline('main', good.iid); must(rel.pipeline.status === 'success', `release pipeline #${rel.pipeline.id}`);
     // the console reads the cluster on its own clock: wait (filmed) until Live shows the new pod serving the new digest
     await watch(async () => (await page.locator('.hero .stage-live .ci').getAttribute('aria-label')) === 'Healthy', 180);
-    cap('Every stage done: scan, gate, build, sign, deploy.'); tag('ok', 'RELEASED'); hold(2.4);
+    cap('Xong hết các stage: scan, gate, build, sign, deploy.'); tag('ok', 'ĐÃ RELEASE'); hold(2.4);
     await ask('forward');
-    desk('dev'); cap('The application, from the laptop.');
-    const curl = await run('dev', 'curl'); must(/"version":\s*"1.1"/.test(curl.out), 'version 1.1 is live'); mark('dev', '"version"'); say('Version 1.1 is live.');
+    desk('dev'); cap('Gọi app từ laptop.');
+    const curl = await run('dev', 'curl'); must(/"version":\s*"1.1"/.test(curl.out), 'version 1.1 is live'); mark('dev', '"version"'); say('Bản 1.1 đang chạy.');
     await open('images', '.tbl tr:nth-child(1)'); web();
     await look(page.locator('.tbl tbody tr').first(), 1.25);
-    say('The running image has a signature, an SBOM and provenance.');
+    say('Image đang chạy có chữ ký, SBOM và provenance.');
 
     // the audit trail of this release: Vault's audit log names the CI job that used the signing key
     const t0 = Date.parse(rel.pipeline.created_at), t1 = Date.parse(rel.pipeline.updated_at) + 60000;
@@ -180,7 +185,7 @@ const TEXT = {
     const signRow = page.locator('.tbl tbody tr', { hasText: 'Signed' }).filter({ hasText: `#${rel.pipeline.id}` }).first();
     await signRow.waitFor({ timeout: 40000 }); await shot(); web();
     await look(signRow, 1.25);
-    say(`Who signed it is on record: Vault's audit log shows the CI job of pipeline #${rel.pipeline.id}, with a 15-minute token.`);
+    say(`Audit log của Vault ghi lại ai ký: job CI của pipeline #${rel.pipeline.id}, dùng token 15 phút.`);
     hold(1.6);
     keep({ mr: good.iid, pipes: [bad.pipeline.id, good.pipeline.id, rel.pipeline.id] });
   } else if (PART === 'attack') {
@@ -190,77 +195,79 @@ const TEXT = {
     await open('services/k3s', '.tbl');
     const m2 = page.locator('.tbl tbody tr', { hasText: 'sp-node-m2' }).first();
     must(/Ready/.test(await m2.innerText()), 'sp-node-m2 Ready');
-    web(); step(3, 'Machine 2'); await look(m2, 1.3);
-    say('sp-node-m2 is machine 2, a production worker in VLAN 200, joined over WireGuard.'); hold(1.2);
-    desk('atk'); step(3, 'Attack');
-    cap('A root shell on it, with the CI registry secret and an admin kubeconfig.'); hold(1.5);
+    web(); step(3, 'Máy 2'); await look(m2, 1.3);
+    say('sp-node-m2 là máy 2, worker production trong VLAN 200, nối vào cluster qua WireGuard.'); hold(1.2);
+    desk('atk'); step(3, 'Tấn công');
+    cap('Có shell root trên máy này, kèm secret registry của CI và kubeconfig admin.'); hold(1.5);
     const img = await run('atk', 'image'); must(img.code === 0, 'first image push accepted');
-    say('Harbor accepts the push: the secret is valid. Then the app is pointed at that image.');
+    say('Harbor nhận image vì secret còn đúng. Sau đó deployment được đổi sang image này.');
     const dep = await run('atk', 'deploy'); must(dep.code !== 0 && /no matching signatures/.test(dep.out), 'deployment denied');
     const blockedIn = dep.seconds.toFixed(1);
-    mark('atk', 'verify-securepipe-images', 'no matching signatures'); tag('bad', 'BLOCKED');
-    say(`Kyverno refuses in ${blockedIn} s: the image has no signature from the pipeline.`); hold(2.4);
+    mark('atk', 'verify-securepipe-images', 'no matching signatures'); tag('bad', 'BỊ CHẶN');
+    say(`Kyverno từ chối sau ${blockedIn.replace('.', ',')} giây: image không có chữ ký của pipeline.`); hold(2.4);
 
-    await open(''); web(); step(3, 'Detect');
-    say('The app is still version 1.1. Denials are collected once a minute.', 1.8);
+    await open(''); web(); step(3, 'Phát hiện');
+    say('App vẫn chạy bản 1.1. Các lần bị từ chối được gom mỗi phút một lần.', 1.8);
     const item = page.locator('a.item[href^="#/incidents/"]').first();
     await watch(() => item.isVisible(), 300);
     const iid = Number((await item.getAttribute('href')).split('/').pop());
-    await look(item, 1.25); say('An incident opens on its own: which image was blocked, and why.');
+    await look(item, 1.25); say('Incident tự mở: image nào bị chặn và vì sao.');
     await click(item); await page.locator('.timeline li').nth(2).waitFor(); await sleep(800); await shot();
+    await look(page.locator('.timeline'), 1.3);
     const inc = async () => (await get(`${APP}/api/state`)).incidents.find((i) => i.iid === iid);
     const i1 = await inc();
-    say(`Blocked, then reported after ${human(seconds(i1.blocked_at, i1.created_at))}.`); hold(1.6);
+    say(`Bị chặn, rồi báo on-call sau ${human(seconds(i1.blocked_at, i1.created_at))}.`); hold(1.6);
 
     // ---- 4. on-call: remove the image, renew the secrets, close the incident; the same push again
-    part(4); desk('ops'); step(4, 'Remove');
-    cap('On-call removes the image from Harbor.'); hold(1);
+    part(4); desk('ops'); step(4, 'Xóa image');
+    cap('On-call xóa image trên Harbor.'); hold(1);
     const del = await run('ops', 'delete'); must(/HTTP 200/.test(del.out), 'image deleted'); mark('ops', 'HTTP 200'); hold(1.6);
-    step(4, 'Rotate');
-    cap('Both CI registry secrets are renewed: the stolen one stops working.'); hold(1);
-    const rot = await run('ops', 'rotate'); must(rot.code === 0 && /ci-blue/.test(rot.out) && /ci-green/.test(rot.out), 'both robots renewed'); hold(2);
-    step(4, 'Close');
-    cap('The incident is closed in GitLab, with what was done.');
+    step(4, 'Đổi secret');
+    cap('Đổi cả hai secret registry của CI, secret bị lộ hết dùng được.'); hold(1);
+    const rot = await run('ops', 'rotate'); must(rot.code === 0 && /ci-blue/.test(rot.out) && /ci-green/.test(rot.out), 'both robots renewed'); mark('ops', 'ci-blue', 'ci-green'); hold(2);
+    step(4, 'Đóng sự cố');
+    cap('Ghi lại việc đã làm và đóng incident trên GitLab.');
     await openGL(`${ISSUES}/${iid}`, gl.getByRole('button', { name: 'Close issue' }));
     await gl.locator('[contenteditable="true"]').last().click();
-    await gl.keyboard.type('Deleted app-hotfix from Harbor. Renewed both CI registry secrets (ci-blue, ci-green); the stolen one no longer works.', { delay: 8 });
+    await gl.keyboard.type('Đã xóa app-hotfix trên Harbor. Đã đổi cả hai secret registry của CI (ci-blue, ci-green), secret bị lộ không dùng được nữa.', { delay: 8 });
     await sleep(600); await shot(); hold(1.4);
     const close = gl.getByRole('button', { name: /Comment and close/ });
     await click(close); await gl.getByText(/^Closed$/).first().waitFor({ timeout: 30000 }); await sleep(1500); await shot(); hold(1.2);
     await open(`incidents/${iid}`); await page.locator('.ci-pill', { hasText: 'Resolved' }).waitFor({ timeout: 90000 });
     await page.getByText('Action taken').waitFor({ timeout: 20000 }); await sleep(800); await shot(); web();
+    await look(page.locator('.timeline'), 1.3);
     const i2 = await inc(), total = seconds(i2.blocked_at, i2.closed_at), reported = seconds(i2.blocked_at, i2.created_at);
-    tag('ok', 'RESOLVED'); say(`From block to resolved: ${human(total)}. Who did what, and when, is recorded.`); hold(2.4);
-    desk('atk'); step(4, 'Retry');
-    cap('The same push again, from machine 2.'); hold(1.2);
+    tag('ok', 'ĐÃ XỬ LÝ'); say(`Từ lúc chặn tới lúc xử lý xong: ${human(total)}. Ai làm gì, lúc nào đều được ghi lại.`); hold(2.4);
+    desk('atk'); step(4, 'Thử lại');
+    cap('Push lại y như cũ từ máy 2.'); hold(1.2);
     const again = await run('atk', 'image'); must(again.code !== 0 && /unauthorized|denied|authentication required/i.test(again.out), 'second image push refused');
-    mark('atk', again.out.match(/unauthorized|denied|authentication required/i)[0]); tag('bad', 'REFUSED');
-    say('The stolen secret no longer works.'); hold(2.2);
+    mark('atk', again.out.match(/unauthorized|denied|authentication required/i)[0]); tag('bad', 'BỊ TỪ CHỐI');
+    say('Secret bị lộ không dùng được nữa.'); hold(2.2);
     const probe = await ask('probe'); must(probe.fail === 0 && probe.ok > 40, `application answered ${probe.ok}/${probe.ok + probe.fail}`);
     keep({ iid, total, blockedIn, reported, probe });
   } else { // AWS and the end card
     const { total, blockedIn, reported, probe } = JSON.parse(fs.readFileSync(RESULT));
     if (!process.env.NO_AWS) {
       part(5); desk('ops'); step(5, 'Release');
-      cap('On-call releases the same image to AWS: same digest, with its signature, SBOM and provenance.'); hold(1.5);
+      cap('On-call đưa đúng image đó lên AWS: cùng digest, kèm chữ ký, SBOM và provenance.'); hold(1.5);
       const t5 = Date.now() - 5000;
       const up = await run('ops', 'promote'); must(up.code === 0 && /"version":\s*"1.1"/.test(up.out) && /ALLOW/.test(up.out), 'AWS runs 1.1');
-      mark('ops', 'ALLOW'); tag('ok', 'ALLOWED'); say('ECS asks the admission hook before it starts anything: ALLOW.'); hold(1.6);
-      mark('ops', '"version"'); tag('ok', 'RUNNING'); say('Version 1.1 answers from AWS.'); hold(1.4);
-      desk('atk'); step(5, 'Unsigned');
-      cap('With the account\'s AWS keys, an image built outside the pipeline goes to ECR.'); hold(1.2);
+      mark('ops', 'ALLOW'); tag('ok', 'CHO PHÉP'); say('ECS hỏi admission hook trước khi chạy: ALLOW.'); hold(1.6);
+      mark('ops', '"version"'); tag('ok', 'ĐANG CHẠY'); say('App trên AWS trả về bản 1.1.'); hold(1.4);
+      desk('atk'); step(5, 'Image chưa ký');
+      cap('Dùng AWS key của tài khoản, push lên ECR một image build ngoài pipeline.'); hold(1.2);
       const ep = await run('atk', 'ecrpush'); must(ep.code === 0 && /digest: sha256:/.test(ep.out), 'ECR push');
       const ed = await run('atk', 'ecrdigest'); must(/sha256:/.test(ed.out), 'ECR digest');
-      cap('The ECS service is pointed at it.'); hold(1);
+      cap('Trỏ ECS service sang image đó.'); hold(1);
       const td = await run('atk', 'taskdef'); must(td.code === 0, 'task definition registered');
       const us = await run('atk', 'update'); must(us.code === 0, 'service updated');
-      cap('ECS asks the admission hook first.');
+      cap('ECS vẫn hỏi admission hook trước.');
       const st = await run('atk', 'stable'); must(/DENY/.test(st.out), 'AWS refuses the unsigned image');
-      mark('atk', 'DENY'); tag('bad', 'BLOCKED'); say('DENY: no valid signature. The image never started.'); hold(2);
+      mark('atk', 'DENY'); tag('bad', 'BỊ CHẶN'); say('DENY: không có chữ ký hợp lệ. Image không được chạy.'); hold(2);
       const ac = await run('atk', 'albcurl'); must(/"version":\s*"1.1"/.test(ac.out), 'AWS still runs 1.1');
-      mark('atk', '"version"'); tag('ok', 'STILL RUNNING'); say('Version 1.1 keeps running.'); hold(1.4);
+      mark('atk', '"version"'); tag('ok', 'VẪN CHẠY'); say('Bản 1.1 vẫn chạy.'); hold(1.4);
       // the console reads the same decisions back from AWS (the hook's log), read only
-      await open(''); cap('The console reads the same two decisions from AWS.'); web();
+      await open(''); cap('Console đọc lại hai quyết định này từ AWS.'); web();
       let asked = 0, seen = false;
       await watch(async () => {
         if (now() - asked > 7) {
@@ -272,13 +279,13 @@ const TEXT = {
       }, 320);
       await open('aws', '.tbl tbody tr:nth-child(2)');
       await look(page.locator('.tbl tbody tr').first(), 1.15);
-      say('The signed image allowed, the unsigned one denied.'); hold(2.4);
+      say('Image đã ký được cho chạy, image chưa ký bị từ chối.'); hold(2.4);
     }
     add('unmark'); step(0, ''); cap('');
-    const sec = (s) => (s < 60 ? { n: s, unit: 's' } : { v: `${Math.floor(s / 60)}<small>min</small> ${s % 60}<small>s</small>` });
-    const stats = [{ n: Number(blockedIn), dec: 1, unit: 's', k: 'Fake image blocked in' }, { ...sec(reported), k: 'On-call notified after' },
-      { ...sec(total), k: 'From block to resolved' }, { n: probe.ok, unit: `/${probe.ok}`, k: 'App answered during the attack' }];
-    if (!process.env.NO_AWS) stats.push({ v: 'Blocked', k: 'Unsigned image on AWS' });
+    const sec = (s) => (s < 60 ? { n: s, unit: 'giây' } : { v: `${Math.floor(s / 60)}<small>phút</small> ${s % 60}<small>giây</small>` });
+    const stats = [{ n: Number(blockedIn), dec: 1, unit: 'giây', k: 'Chặn image giả sau' }, { ...sec(reported), k: 'Báo on-call sau' },
+      { ...sec(total), k: 'Từ lúc chặn tới lúc xử lý xong' }, { n: probe.ok, unit: `/${probe.ok}`, k: 'App trả lời trong lúc bị tấn công' }];
+    if (!process.env.NO_AWS) stats.push({ v: 'Bị chặn', k: 'Image chưa ký trên AWS' });
     add('card', { card: { kind: 'end', stats }, s: 8 });
   }
   await browser.close();

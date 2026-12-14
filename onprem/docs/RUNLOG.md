@@ -865,3 +865,22 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
   block per caption window, no pause; rebuilt SecurePipe-script-bao-ve.docx/.pdf (not committed, `onprem/tmp/`).
 - **Back to 1.0**: `restore.py` -> MR !72 merged; main pipeline #302 failed once at semgrep with
   `runner_system_failure` (not a finding); job retried, #302 passed, app answers 1.0 on :18080.
+
+## 2026-12-15 - Demo video in Vietnamese, app renamed user-api, longer holds
+- **App name**: the released app called itself `securepipe-demo`, as if SecurePipe released itself. In the lab GitLab
+  repo (not GitHub `main`) MR !73 renamed it: `app/app.py` answers `{"app":"user-api",...}`; pipeline #304 deployed
+  it. Repo path and the K8s namespace/deployment keep their names (Vault JWT, Kyverno, CI and the console use them).
+- **Captions, cards, tags, window titles, chapters**: Vietnamese (`capture.js`, `film.html`, `cards.html`,
+  `film.js`, `chapters.js`); slide terms (pipeline, image, digest, SBOM...) unchanged. On-call's GitLab note too.
+- **Timing** (`film.js`, STYLE.md): caption reading time 1.2 s + 11 characters/s, at most 5 s; what matters stands
+  still 5 s, never more (zoom on its frame, framed terminal line, result tag, the log page); holds starting together
+  overlap. Fast forward stays at most 5 s on screen.
+- **Zooms added**: the quality-gate log (red lines), the incident timeline (open and resolved), the rotate output.
+- **Fixed**: a console wait whose pictures never change set pictures after its end, so the next page appeared after
+  its zoom had started (AWS page). End card tiles with long values ("1 phút 17 giây", "Bị chặn") on one line.
+- **Result**: `securepipe-demo.mp4` 5:19, 60 fps. #305 blocked, #306 passed, MR !74 merged by reviewer1, #307
+  released user-api 1.1; Kyverno denied in 0.4 s; incident #89 reported after 58 s, resolved after 1 min 17 s; app
+  answered 86/86; AWS ALLOW signed / DENY unsigned. Scans: no account ID, no demo helpers, no English captions.
+- **Back to 1.0**: `restore.py` -> MR !75, #309, app answers user-api 1.0. AWS asleep.
+- **Spoken script** (not committed): Phuc speaks slides 10-19 in one go (all demo slides), Hieu 20-25; handovers
+  are plain "Tiếp theo, ..." lines; Mlo says one short line per part card while the video runs.

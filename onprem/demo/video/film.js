@@ -56,14 +56,20 @@ const fastForward = (real, d) => {
 // `still`: seconds of holding since the picture last changed, never more than 2.4; `landed`: a result has just
 // appeared, so its frame, tag and sound come in the same picture
 let still = 0, landed = false, tagged = -9;
-// time to read, as subtitle guides count it: at most 15 characters a second (English read by non-native viewers),
-// plus 0.8 s to find the line. The picture holds still meanwhile: a result or a log is meant to be looked at.
-// A page opened by a click (the log) stays at least 5 s.
-let capAt = 0, capNeed = 0, clickAt = -99;
-const read = (leaving) => { T = Math.max(T, capAt + capNeed, leaving ? clickAt + 5 : 0); if (leaving) clickAt = -99; };
+// time to read a Vietnamese caption while also watching the picture: 1.2 s to find the line, then at most 11
+// characters a second. The picture holds still meanwhile: a result or a log is meant to be looked at.
+// A page opened by a click (the log) stays 5 s.
+const READ0 = 1.2, CPS = 11, CLICKED = 5;
+// what matters stands still for STILL s, never longer: a zoom that lands on its frame, a framed terminal line, a
+// result (a tag), a page opened by a click. Holds that start at the same moment overlap; they do not add up.
+const STILL = 5, LOOKED = STILL, MARKED = STILL, RESULT = STILL;
+let capAt = 0, capNeed = 0, clickAt = -99, holdUntil = 0;
+const read = (leaving) => { T = Math.max(T, capAt + capNeed, leaving ? clickAt + CLICKED : 0); if (leaving) clickAt = -99; };
 const text = (chunks, n) => chunks.slice(0, n + 1).map((c) => Buffer.from(c[1], 'base64').toString()).join('').replace(/\x1b\][^\x07]*\x07|\x1b\[[0-9;?]*[A-Za-z]|[\r\n]/g, '');
 for (const [i, s] of steps.entries()) {
   const next = steps[i + 1];
+  // nothing moves before what was just shown (a zoomed frame, a result) has been looked at; a caption may still come
+  if (!['mark', 'tag', 'hold', 'step', 'unmark', 'cap'].includes(s.t)) T = Math.max(T, holdUntil);
   if (!['hold', 'step', 'unmark', 'unzoom'].includes(s.t)) still = 0;
   if (!['mark', 'tag', 'cap'].includes(s.t)) landed = false;
   if (s.t === 'card' || s.t === 'click' || (s.t === 'show' && layer.last()?.id !== s.id)) read(true);
@@ -110,8 +116,8 @@ for (const [i, s] of steps.entries()) {
     T = a + Math.min(result, d) + tail;
     landed = true;
     if (hit >= 0 && tail > 0) {            // the rest of the output follows under the tag
-      marked.set({ who: w, a: next.a, b: next.b, on: true, at: a + Math.min(result, d) }); sound('mark', a + Math.min(result, d));
-      const tg = steps[i + 2]; if (tg?.t === 'tag') { tag.set([tg.kind, tg.text], a + Math.min(result, d)); sound(tg.kind, a + Math.min(result, d)); tg.done = true; }
+      marked.set({ who: w, a: next.a, b: next.b, on: true, at: a + Math.min(result, d) }); sound('mark', a + Math.min(result, d)); holdUntil = Math.max(holdUntil, a + Math.min(result, d) + MARKED);
+      const tg = steps[i + 2]; if (tg?.t === 'tag') { tag.set([tg.kind, tg.text], a + Math.min(result, d)); sound(tg.kind, a + Math.min(result, d)); tg.done = true; holdUntil = Math.max(holdUntil, a + Math.min(result, d) + RESULT); }
       next.done = true;
     }
   } else if (s.t === 'wait') {
@@ -119,16 +125,18 @@ for (const [i, s] of steps.entries()) {
     const real = s.seconds, d = played(real), map = warp(real, d), a = T;
     unfocus(); zoomTo(1);
     const b = T; fastForward(real, d);
-    for (const [at, f] of s.shots) img.set(`file://${DIR}/${f}`, b + (real <= d ? at : map(at)));
     // the last picture has the result: it lands exactly when the fast forward ends
-    T = b + (new Set(s.shots.map((x) => x[1])).size === 1 ? Math.min(real, 1.2) : Math.min(real, d));     // nothing moves: do not sit on it
+    const end = b + (new Set(s.shots.map((x) => x[1])).size === 1 ? Math.min(real, 1.2) : Math.min(real, d));     // nothing moves: do not sit on it
+    // never later than the end: a picture set after the next step's would hide it (the track is read in order)
+    for (const [at, f] of s.shots) img.set(`file://${DIR}/${f}`, Math.min(end, b + (real <= d ? at : map(at))));
+    T = end;
     img.set(`file://${DIR}/${s.shots[s.shots.length - 1][1]}`);
     void a;
   } else if (s.t === 'cap') {
-    if (s.text !== cap.last()) { capAt = T; capNeed = s.text ? 0.8 + s.text.length / 15 : 0; }
+    if (s.text !== cap.last()) { capAt = T; capNeed = s.text ? Math.min(STILL, READ0 + s.text.length / CPS) : 0; }
     cap.set(s.text); if (T - tagged > 0.5) tag.set(null);
   } else if (s.t === 'tag') {
-    if (!s.done) { tag.set([s.kind, s.text]); sound(s.kind); }
+    if (!s.done) { tag.set([s.kind, s.text]); sound(s.kind); holdUntil = Math.max(holdUntil, T + RESULT); }
     tagged = T;
   } else if (s.t === 'hold') {
     T += s.s;
@@ -138,7 +146,7 @@ for (const [i, s] of steps.entries()) {
     const [x, y, w, h] = s.box;
     if (T - tagged < 0.1) T += 0.8;     // the result first, then where to look
     zoomTo(s.k, x + w / 2, y + h / 2);
-    focus.set({ box: s.box, on: true, a: T }); sound('focus'); T += 0.5;
+    focus.set({ box: s.box, on: true, a: T }); sound('focus'); T += 0.5; holdUntil = Math.max(holdUntil, T + LOOKED);
   } else if (s.t === 'unzoom') {
     unfocus(); zoomTo(1);
   } else if (s.t === 'click') {
@@ -146,7 +154,7 @@ for (const [i, s] of steps.entries()) {
     cursor.set({ from, to: [s.x, s.y], a: T }); T += 0.9;
     sound('click'); ring.set({ x: s.x, y: s.y, a: T }); T += 0.6; clickAt = T;
   } else if (s.t === 'mark') {
-    if (!s.done) { T += landed ? 0 : 0.15; marked.set({ who: s.who, a: s.a, b: s.b, on: true, at: T }); sound('mark'); T += landed ? 0 : 0.3; }
+    if (!s.done) { T += landed ? 0 : 0.15; marked.set({ who: s.who, a: s.a, b: s.b, on: true, at: T }); sound('mark'); T += landed ? 0 : 0.3; holdUntil = Math.max(holdUntil, T + MARKED); }
   } else if (s.t === 'unmark') {
     unmark();
   } else throw new Error(`unknown step ${s.t}`);
@@ -188,7 +196,7 @@ async function segment(browser, from, to, file) {
   page.on('pageerror', (e) => console.error(e.message));
   await page.goto('file:///w/film.html', { waitUntil: 'load' });
   // in the attack the red terminal is machine 2 itself (root on it); for AWS it is the attacker's own machine
-  if (P === 'attack') await page.evaluate(() => { document.querySelector('#atk h2').textContent = 'Machine 2 · sp-node-m2 · VLAN 200 (compromised)'; });
+  if (P === 'attack') await page.evaluate(() => { document.querySelector('#atk h2').textContent = 'Máy 2 · sp-node-m2 · VLAN 200 (đã bị chiếm)'; });
   await page.evaluate(() => window.ready());
   const cdp = await page.context().newCDPSession(page);
   const enc = spawn('ffmpeg', ['-v', 'error', '-y', '-f', 'image2pipe', '-framerate', String(FPS), '-i', '-', '-c:v', 'libx264', '-crf', '18', '-preset', 'medium',

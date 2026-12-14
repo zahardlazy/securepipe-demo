@@ -2,7 +2,7 @@
 const fs = require('fs');
 const { execFileSync } = require('child_process');
 
-const NAMES = { intro: 'SecurePipe', 1: '1 · Vulnerable push', 2: '2 · Fix and release', 3: '3 · Attack', 4: '4 · Response', 5: '5 · AWS', end: 'Summary' };
+const NAMES = { intro: 'SecurePipe', 1: '1 · Push', 2: '2 · Sửa và release', 3: '3 · Máy 2', 4: '4 · Xử lý sự cố', 5: '5 · AWS', end: 'Kết quả' };
 const marks = [];
 let offset = 0;
 for (const take of ['build', 'attack', 'aws']) {

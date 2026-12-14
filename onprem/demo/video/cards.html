@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>cards</title><style>
+<html lang="vi"><head><meta charset="utf-8"><title>cards</title><style>
 @font-face { font-family: "GitLab Sans"; font-weight: 100 900; src: url(/onprem/console/frontend/node_modules/@gitlab/fonts/gitlab-sans/GitLabSans.woff2) format("woff2"); }
 @font-face { font-family: "GitLab Mono"; font-weight: 100 800; src: url(/onprem/console/frontend/node_modules/@gitlab/fonts/gitlab-mono/GitLabMono.woff2) format("woff2"); }
 :root { --red: #c9190b; --amber: #f7b951; --green: #4cc7a9; --ink: #f4f4f6; --mute: #a9a8b1; --line: #2c2b32; --ease: cubic-bezier(.2, .8, .2, 1); }
@@ -70,14 +70,15 @@ body { width: 1920px; height: 1080px; overflow: hidden; background: #08080a; col
 .end h1 .hl { color: var(--amber); }
 .tiles { position: absolute; left: 140px; right: 140px; top: 590px; display: grid; gap: 22px; }
 .tile { border: 1px solid #34333a; background: linear-gradient(180deg, rgba(255, 255, 255, .045), rgba(255, 255, 255, .01)); border-radius: 18px; padding: 30px 30px 28px; }
-.tile .v { font-size: 76px; font-weight: 800; color: var(--green); font-variant-numeric: tabular-nums; line-height: 1; }
+.tile .v { white-space: nowrap; font-size: 76px; font-weight: 800; color: var(--green); font-variant-numeric: tabular-nums; line-height: 1; }
 .tile .v small { font-size: 40px; font-weight: 700; margin-left: 6px; }
+.tile .v.long { font-size: 54px; line-height: 76px; } .tile .v.long small { font-size: 30px; margin-left: 4px; }     /* '1 phút 17 giây', 'Bị chặn': one line */
 .tile .k { margin-top: 16px; font-size: 27px; font-weight: 600; color: #c4c3cb; line-height: 1.3; }
 .end .foot { position: absolute; left: 140px; right: 140px; bottom: 86px; display: flex; align-items: center; justify-content: space-between; font-size: 26px; color: var(--mute); font-weight: 600; letter-spacing: .12em; }
 </style></head><body><div id="bg"></div><div id="vig"></div><div id="stage"></div>
 <script>
 const SHIELD = 'M20 3 L35 9 V21 C35 31 28 38 20 41 C12 38 5 31 5 21 V9 Z', CHECK = 'M13 22 L18 27 L28 16';
-const PARTS = ['Vulnerable push', 'Fix and release', 'Attack', 'Response', 'AWS'];
+const PARTS = ['Push', 'Sửa và release', 'Máy 2', 'Xử lý sự cố', 'AWS'];
 const logo = () => `<svg viewBox="0 0 40 44"><path d="${SHIELD}" fill="#c9190b"/><path d="${CHECK}" stroke="#fff" stroke-width="3.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const anim = (name, at, dur, extra = '') => `style="animation: ${name} ${dur}s var(--ease) ${at}s both; ${extra}"`;
 let counters = [];
@@ -104,7 +105,7 @@ window.build = (c) => {
       <div class="brand" ${anim('fade', 0.1, .6)}>${logo()}SecurePipe</div>
       <div class="num" style="animation: up .7s var(--ease) .05s both, wipe .9s var(--ease) .35s both">0${c.n}</div>
       <div class="bar" ${anim('growy', 0.3, .8)}></div>
-      <div class="kick" ${anim('fade', 0.35, .5)}>PART ${c.n} OF 5</div>
+      <div class="kick" ${anim('fade', 0.35, .5)}>PHẦN ${c.n} / 5</div>
       <h1 ${anim('rise', 0.4, .8)}>${c.title}</h1>
       <p ${anim('up', 0.8, .7)}>${c.text}</p>
       <div class="steps">${PARTS.map((p, k) => `<i class="${k + 1 < c.n ? 'done' : k + 1 === c.n ? 'now' : ''}"><b style="${k + 1 < c.n ? '' : k + 1 === c.n ? 'animation: grow .9s var(--ease) .55s both' : 'transform: scaleX(0)'}"></b><span>${k + 1} · ${p}</span></i>`).join('')}</div></div>`;
@@ -112,9 +113,9 @@ window.build = (c) => {
     B.end = { tiles: c.stats.map((_, k) => +(1.5 + k * 0.18).toFixed(2)) };
     s.innerHTML = `<div class="end">
       <div class="brand" style="position: static; animation: fade .6s ease-out .1s both">${logo()}SecurePipe</div>
-      <h1><span style="display: block; animation: rise .8s var(--ease) .3s both">Vulnerable code cannot pass the gate.</span><span class="hl" style="display: block; animation: rise .8s var(--ease) .6s both">Unsigned images cannot run.</span></h1>
-      <div class="tiles" style="grid-template-columns: repeat(${c.stats.length}, 1fr)">${c.stats.map((t, k) => `<div class="tile" ${anim('pop', 1.5 + k * 0.18, .6)}><div class="v" data-k="${k}">${t.v}</div><div class="k">${t.k}</div></div>`).join('')}</div>
-      <div class="foot" ${anim('fade', 3.2, .8)}><span>SECUREPIPE · TEAM C1NE.10</span><span>Everything shown ran for real on the lab</span></div></div>`;
+      <h1><span style="display: block; animation: rise .8s var(--ease) .3s both">Code có lỗ hổng không qua được gate.</span><span class="hl" style="display: block; animation: rise .8s var(--ease) .6s both">Image chưa ký không chạy được.</span></h1>
+      <div class="tiles" style="grid-template-columns: repeat(${c.stats.length}, 1fr)">${c.stats.map((t, k) => `<div class="tile" ${anim('pop', 1.5 + k * 0.18, .6)}><div class="v${typeof t.v === 'string' ? ' long' : ''}" data-k="${k}">${t.v}</div><div class="k">${t.k}</div></div>`).join('')}</div>
+      <div class="foot" ${anim('fade', 3.2, .8)}><span>SECUREPIPE · NHÓM C1NE.10</span><span>Mọi thứ trong video đều chạy thật trên lab</span></div></div>`;
     // numbers count up while their tile appears
     c.stats.forEach((t, k) => { if (t.n !== undefined) counters.push({ el: s.querySelector(`[data-k="${k}"]`), t, at: 1.5 + k * 0.18 }); });
   }
@@ -124,7 +125,7 @@ window.seek = (t) => {
   for (const a of document.getAnimations()) { a.pause(); a.currentTime = Math.max(0, t) * 1000; }
   for (const c of counters) {
     const p = Math.min(1, Math.max(0, (t - c.at) / 0.9)), e = 1 - (1 - p) ** 3, v = c.t.n * e;
-    c.el.innerHTML = `${v.toFixed(c.t.dec || 0)}${c.t.unit ? `<small>${c.t.unit}</small>` : ''}`;
+    c.el.innerHTML = `${v.toFixed(c.t.dec || 0).replace('.', ',')}${c.t.unit ? `<small>${c.t.unit}</small>` : ''}`;
   }
 };
 </script></body></html>

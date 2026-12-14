@@ -48,7 +48,11 @@ Picture: nothing is screen-recorded. A take has two steps. `capture.js` does eve
 waiting). `film.js` then draws every picture at 60 a second from those notes. Keystrokes, scrolls, zooms and fades
 are computed per picture, so the load of the machine cannot make the video stutter. A wait longer than 3 s is played
 faster, at most 5 s on screen, with a clock that counts the real seconds; it ends on the picture where the result
-appears, and the tag and its sound are in that same picture. Holds after a caption add up to 2.4 s at most. Cards are
+appears, and the tag and its sound are in that same picture. Captions are Vietnamese (slide terms such as pipeline,
+image, digest, SBOM stay as they are) and stay on screen long enough to read while watching: 1.2 s plus 11 characters a
+second, but a caption never holds the picture more than 5 s. What matters stands still for 5 s, never longer: a zoom
+that lands on its frame, a framed terminal line, a result tag, a page opened by a click (the log). Holds that start
+together overlap instead of adding up. Cards are
 drawn over the screen change, so no old card text shows underneath. No popup on a terminal switch.
 
 Typing and clicking must sound different (the key rings like a plastic case, the mouse is a dry high tick), or the viewer
