@@ -884,3 +884,15 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
 - **Back to 1.0**: `restore.py` -> MR !75, #309, app answers user-api 1.0. AWS asleep.
 - **Spoken script** (not committed): Phuc speaks slides 10-19 in one go (all demo slides), Hieu 20-25; handovers
   are plain "Tiếp theo, ..." lines; Mlo says one short line per part card while the video runs.
+
+## 2026-12-15 - Demo video: AWS part with plain commands, closing line in English
+- `scripts/promote-aws.sh` removed: it hid the release to AWS behind one demo script. On-call now types, on screen:
+  `kubectl` (digest running on-prem) -> `cosign verify` on ECR (signature, SBOM, provenance, scan summary all verify
+  against `k8s/cosign.pub`) -> `aws ecs register-task-definition` with that digest -> `aws ecs update-service` ->
+  `aws ecs wait services-stable` + the admission hook log (ALLOW) -> `curl` the load balancer (user-api 1.1).
+- The copy to ECR (cosign copy + OCI referrers) happens before the take: new `aws-demo.sh copy` (push_image only).
+- End card title back to English ("Vulnerable code cannot pass the gate. / Unsigned images cannot run."); the rest
+  stays Vietnamese.
+- Only part 5 re-recorded (parts 1-4 unchanged); before it, the #307 deploy job was retried so the lab ran 1.1 again.
+  AWS: revision 54 ALLOW, mallory's revision 55 DENY, 1.1 still served. Video 5:43. AWS asleep; lab back to 1.0 by retrying the #309 deploy job (main already held 1.0, so restore.py stops at its first check).
+- Check: `bash onprem/demo/video/record.sh aws` must print `ok` for every step, then `record.sh join`.

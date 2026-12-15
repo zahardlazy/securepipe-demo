@@ -113,7 +113,7 @@ window.build = (c) => {
     B.end = { tiles: c.stats.map((_, k) => +(1.5 + k * 0.18).toFixed(2)) };
     s.innerHTML = `<div class="end">
       <div class="brand" style="position: static; animation: fade .6s ease-out .1s both">${logo()}SecurePipe</div>
-      <h1><span style="display: block; animation: rise .8s var(--ease) .3s both">Code có lỗ hổng không qua được gate.</span><span class="hl" style="display: block; animation: rise .8s var(--ease) .6s both">Image chưa ký không chạy được.</span></h1>
+      <h1><span style="display: block; animation: rise .8s var(--ease) .3s both">Vulnerable code cannot pass the gate.</span><span class="hl" style="display: block; animation: rise .8s var(--ease) .6s both">Unsigned images cannot run.</span></h1>
       <div class="tiles" style="grid-template-columns: repeat(${c.stats.length}, 1fr)">${c.stats.map((t, k) => `<div class="tile" ${anim('pop', 1.5 + k * 0.18, .6)}><div class="v${typeof t.v === 'string' ? ' long' : ''}" data-k="${k}">${t.v}</div><div class="k">${t.k}</div></div>`).join('')}</div>
       <div class="foot" ${anim('fade', 3.2, .8)}><span>SECUREPIPE · NHÓM C1NE.10</span><span>Mọi thứ trong video đều chạy thật trên lab</span></div></div>`;
     // numbers count up while their tile appears

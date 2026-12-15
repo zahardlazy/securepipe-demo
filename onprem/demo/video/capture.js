@@ -249,10 +249,20 @@ const TEXT = {
     const { total, blockedIn, reported, probe } = JSON.parse(fs.readFileSync(RESULT));
     if (!process.env.NO_AWS) {
       part(5); desk('ops'); step(5, 'Release');
-      cap('On-call đưa đúng image đó lên AWS: cùng digest, kèm chữ ký, SBOM và provenance.'); hold(1.5);
+      cap('On-call lấy digest của bản 1.1 đang chạy ở lab.'); hold(1);
       const t5 = Date.now() - 5000;
-      const up = await run('ops', 'promote'); must(up.code === 0 && /"version":\s*"1.1"/.test(up.out) && /ALLOW/.test(up.out), 'AWS runs 1.1');
-      mark('ops', 'ALLOW'); tag('ok', 'CHO PHÉP'); say('ECS hỏi admission hook trước khi chạy: ALLOW.'); hold(1.6);
+      const dg = await run('ops', 'digest'); must(/^sha256:[0-9a-f]{64}$/m.test(dg.out), 'digest of the on-prem release');
+      cap('Image này đã ở ECR. cosign kiểm chữ ký, SBOM, provenance và kết quả scan ngay trên ECR.');
+      const vf = await run('ops', 'verify');
+      must(['cosign/sign/v1', 'cyclonedx.org/bom', 'slsa.dev/provenance', 'vuln-summary'].every((x) => vf.out.includes(x)), 'signature, SBOM, provenance and scan verify on ECR');
+      mark('ops', 'https://sigstore.dev/cosign/sign/v1', 'vuln-summary/v1');
+      cap('Task definition mới dùng đúng digest đó, rồi cập nhật ECS service.');
+      const rl = await run('ops', 'release'); must(rl.code === 0 && /revision \d+/.test(rl.out), 'release task definition');
+      const u1 = await run('ops', 'update'); must(u1.code === 0, 'service updated to the release');
+      cap('ECS hỏi admission hook trước khi chạy.');
+      const al = await run('ops', 'allow'); must(/ALLOW/.test(al.out), 'AWS admits the signed release');
+      mark('ops', 'ALLOW'); tag('ok', 'CHO PHÉP'); say('Hook kiểm chữ ký, SBOM, provenance và kết quả scan: ALLOW.'); hold(1.6);
+      const c1 = await run('ops', 'albcurl'); must(/"version":\s*"1.1"/.test(c1.out), 'AWS runs 1.1');
       mark('ops', '"version"'); tag('ok', 'ĐANG CHẠY'); say('App trên AWS trả về bản 1.1.'); hold(1.4);
       desk('atk'); step(5, 'Image chưa ký');
       cap('Dùng AWS key của tài khoản, push lên ECR một image build ngoài pipeline.'); hold(1.2);

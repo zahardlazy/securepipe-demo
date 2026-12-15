@@ -4,6 +4,7 @@
 #   up       build or wake the lab, copy the image the on-prem cluster runs (with
 #            signature and attestations) to ECR, deploy through GitHub Actions
 #   deploy   send the image the on-prem cluster runs now to the AWS service
+#   copy     only copy that image to ECR with its proofs and verify them there (no deployment)
 #   hook     install or update the admission hook on the running service
 #   wake     service and load balancer back without a GitHub run (after the first up)
 #   fake     try to deploy an unsigned image; the admission hook must refuse it
@@ -362,6 +363,7 @@ case "${1:-}" in
         [ "$(wait_deployment)" = SUCCESSFUL ] || die "ECS rolled the deployment back: see the log group /aws/lambda/$PREFIX-admission"
         check_alb ;;
     deploy) deploy && check_alb ;;
+    copy) push_image "$(live_digest)" ;;   # the on-prem release to ECR with its proofs, verified; no deployment
     hook) hook_tf apply && attach_hook ;;
     fake) fake && check_alb ;;
     sleep)
@@ -380,5 +382,5 @@ case "${1:-}" in
     status) status ;;
     env) printf 'PROFILE=%s\nREGION=%s\nPREFIX=%s\nREPO=%s\nALB=%s\n' "$PROFILE" "$REGION" "$PREFIX" "$(out ecr_repository_url)" "$(out alb_dns_name)" ;;
     logs) logs "${2:-}" ;;
-    *) die "usage: $0 {up|wake|deploy|hook|fake|sleep|destroy|status|logs}" ;;
+    *) die "usage: $0 {up|wake|deploy|copy|hook|fake|sleep|destroy|status|logs|env}" ;;
 esac

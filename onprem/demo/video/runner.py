@@ -63,7 +63,13 @@ def build(name, arg):
         # on-call
         "delete": f"curl -s -u \"admin:$HARBOR_PASSWORD\" -X DELETE -w 'HTTP %{{http_code}}\\n' https://harbor.lab.local/api/v2.0/projects/securepipe/repositories/app-hotfix/artifacts/{TAG}",
         "rotate": "scripts/rotate-credentials.py --all",
-        "promote": "scripts/promote-aws.sh",
+        # on-call, from ops01: the release running on-prem, checked on ECR, then deployed to ECS
+        "digest": "DIGEST=$(kubectl -n securepipe-app get deploy securepipe-app -o jsonpath='{.spec.template.spec.containers[0].image}' | cut -d@ -f2) && echo $DIGEST",
+        # every proof stored with the image on ECR that verifies against the project key: signature, SBOM, provenance, scan
+        "verify": 'cosign verify --key cosign.pub --insecure-ignore-tlog=true "$REPO@$DIGEST" 2>/dev/null | jq -r ".[].critical.type"',
+        "release": 'jq --arg img "$REPO@$DIGEST" \'.containerDefinitions[0].image = $img\' task.json > release.json && '
+                   'REV=$(aws ecs register-task-definition --cli-input-json file://release.json --query taskDefinition.revision --output text) && echo revision $REV',
+        "allow": 'aws ecs wait services-stable --cluster "$PREFIX-cluster" --services "$PREFIX-service" && aws logs tail "/aws/lambda/$PREFIX-admission" --since 10m | grep -oE "(ALLOW|DENY) .*" | tail -1 | cut -d" " -f1,3-',
         # mallory again, from her own machine on the Internet, with AWS keys of the account
         "ecrpush": f'docker push "$REPO:{TAG}" | tail -1',
         "ecrdigest": f'DIGEST=$(aws ecr describe-images --repository-name "${{REPO#*/}}" --image-ids imageTag={TAG} --query "imageDetails[0].imageDigest" --output text) && echo $DIGEST',
@@ -267,8 +273,12 @@ try:
         (root / "docker/config.json").write_text(json.dumps({"credHelpers": {AWS["REPO"].split("/", 1)[0]: "ecr-login"}}))
         shells["atk"] = Shell("mallory@unknown", root, {**AWS, "DOCKER_CONFIG": str(root / "docker"),
                                                         "PATH": f"{root / 'bin'}:{HOME}/.local/bin:/usr/local/bin:/usr/bin:/bin"})
+        # the release is already on ECR with its proofs (copied before the take: cosign copy + its OCI referrers)
+        subprocess.run(["bash", str(ONPREM / "scripts/aws-demo.sh"), "copy"], check=True, capture_output=True)
+        shutil.copy(ONPREM / "k8s/cosign.pub", root / "cosign.pub")
         os.kill(shells["ops"].pid, signal.SIGKILL)
-        shells["ops"] = Shell("oncall@ops01", ONPREM, {**AWS, "CURL_CA_BUNDLE": str(CA)})
+        shells["ops"] = Shell("oncall@ops01", root, {**AWS, "CURL_CA_BUNDLE": str(CA), "DOCKER_CONFIG": str(root / "docker"),
+                                                     "PATH": f"{root / 'bin'}:{HOME}/.local/bin:/usr/local/bin:/usr/bin:/bin"})
     threading.Thread(target=watch_app, daemon=True).start()
     server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
