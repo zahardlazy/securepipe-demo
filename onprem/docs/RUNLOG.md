@@ -908,3 +908,20 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
   with the root token to stage the attacker's stolen robot login) and other lab helpers; the 13/12 DENY of
   4274a13e2658 is the one already listed as "seen, not explained".
 - **Verify**: `bash onprem/console/start.sh status` prints `running pid ...`; open the routes named above.
+
+## 2026-12-15 - Manual run of the demo video, and the rotation timer found off
+
+- **What**: a plain-Vietnamese runbook (`onprem/tmp/giai-thich/SecurePipe-Mlo-lam-tay.{pdf,md}`, not committed) that
+  replays the five video parts by hand with the exact commands of `demo/video/runner.py` and the clicks of
+  `capture.js`: four terminals (dev1 in netns `sp-dev` via `wsl -u root -- ip netns exec sp-dev runuser -l starfall`;
+  machine 2 = `docker exec -it sp-m2sim bash` with the robot login read from Vault into env; on-call in `onprem/`;
+  mallory with the AWS env), the preparation runner.py does off screen (alpine image, app.tar and kubeconfig into
+  sp-m2sim, ECR credential helper, task.json, `aws-demo.sh wake` then `copy` after part 2) and the clean-up.
+- **Checked**: from `sp-dev` only gitlab.lab.local:443 answers and `git clone` with dev1's PAT works; the kubeconfig
+  rewrite gives `server: https://192.168.20.100:6443` + `tls-server-name: kubernetes`; the robot login reads from
+  `kv/data/ci/harbor` without printing. AWS was not woken.
+- **Found**: `securepipe-rotate.timer` (CI Harbor secret every 7.5 min) is disabled and inactive since
+  2026-12-11 13:10; its last run was 13:04 that day. No RUNLOG entry says why. The video's rotation was the on-call
+  `rotate-credentials.py --all`. The briefings now say the timer exists but is off.
+- **Also seen**: `securepipe-link.service` and `securepipe-lab.service` show failed from boot (00:18), yet
+  `sp-node-m2` is Ready (192.168.20.104).
