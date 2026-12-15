@@ -896,3 +896,15 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
 - Only part 5 re-recorded (parts 1-4 unchanged); before it, the #307 deploy job was retried so the lab ran 1.1 again.
   AWS: revision 54 ALLOW, mallory's revision 55 DENY, 1.1 still served. Video 5:43. AWS asleep; lab back to 1.0 by retrying the #309 deploy job (main already held 1.0, so restore.py stops at its first check).
 - Check: `bash onprem/demo/video/record.sh aws` must print `ok` for every step, then `record.sh join`.
+
+## 2026-12-15 - Console walkthrough for the defence
+
+- **What**: a 6-page plain-Vietnamese guide (`onprem/tmp/giai-thich/SecurePipe-Mlo-console.{docx,pdf}`, not committed)
+  that replays the video's five parts on the read-only console (http://127.0.0.1:18095): #305 stopped at quality-gate
+  (4 critical django 1.11.0 CVEs), #307 passed 15 jobs by reviewer1, image 4547f1b6-2067 / b79401665c71 signed with
+  SBOM + provenance and 0 Critical, Audit rows "Signed key cosign" for #307, incident #89 (reported after 58 s,
+  resolved after 1m 17s), AWS page ALLOW b79401665c71 and DENY 65618e684e34. Screenshots taken from the live console.
+- **Checked**: "Root token used" rows on Audit come from `portal/lab_actions.py::_robot_config` (reads kv/data/ci/harbor
+  with the root token to stage the attacker's stolen robot login) and other lab helpers; the 13/12 DENY of
+  4274a13e2658 is the one already listed as "seen, not explained".
+- **Verify**: `bash onprem/console/start.sh status` prints `running pid ...`; open the routes named above.
