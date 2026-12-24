@@ -9,7 +9,7 @@
 0. NGUỒN MÃ
 ---------------------------------------------------------------------
 GitHub : https://github.com/zahardlazy/securepipe-demo
-Nhánh  : main
+Nhánh  : release/capstone-final
 
 Hệ thống là một chuỗi bảo vệ cung ứng phần mềm chạy tại chỗ (on-prem):
 commit -> quét -> build -> SBOM -> ký -> đẩy lên kho -> kiểm ở cửa cụm
@@ -80,6 +80,7 @@ Không cần tải sẵn GitLab, Harbor, Vault...: Docker tự tải khi chạy.
 
     git clone https://github.com/zahardlazy/securepipe-demo.git ~/securepipe-demo
     cd ~/securepipe-demo
+    git switch release/capstone-final
 
     Một số script ghi cứng đường dẫn /home/starfall. Nếu tên người dùng
     Linux khác, sửa một lần bằng:
