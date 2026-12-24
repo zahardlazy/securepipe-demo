@@ -38,10 +38,7 @@ spec:
               entries:
                 - keys:
                     publicKeys: |-
-                      -----BEGIN PUBLIC KEY-----
-                      MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZ5TlcECMrGLFxTtcUs5tVZA0uo7g
-                      ANdut+R4szOttPXimKDAs4wNf4fTCjoRFV+K/+BG4k5lw3cqy4L8otRMAw==
-                      -----END PUBLIC KEY-----
+                      __COSIGN_PUBLIC_KEY__
                     rekor:
                       ignoreTlog: true
                     ctlog:
@@ -53,10 +50,7 @@ spec:
                   entries:
                     - keys:
                         publicKeys: |-
-                          -----BEGIN PUBLIC KEY-----
-                          MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZ5TlcECMrGLFxTtcUs5tVZA0uo7g
-                          ANdut+R4szOttPXimKDAs4wNf4fTCjoRFV+K/+BG4k5lw3cqy4L8otRMAw==
-                          -----END PUBLIC KEY-----
+                          __COSIGN_PUBLIC_KEY__
                         rekor:
                           ignoreTlog: true
                         ctlog:
@@ -67,10 +61,7 @@ spec:
                   entries:
                     - keys:
                         publicKeys: |-
-                          -----BEGIN PUBLIC KEY-----
-                          MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZ5TlcECMrGLFxTtcUs5tVZA0uo7g
-                          ANdut+R4szOttPXimKDAs4wNf4fTCjoRFV+K/+BG4k5lw3cqy4L8otRMAw==
-                          -----END PUBLIC KEY-----
+                          __COSIGN_PUBLIC_KEY__
                         rekor:
                           ignoreTlog: true
                         ctlog:
@@ -82,10 +73,7 @@ spec:
                   entries:
                     - keys:
                         publicKeys: |-
-                          -----BEGIN PUBLIC KEY-----
-                          MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZ5TlcECMrGLFxTtcUs5tVZA0uo7g
-                          ANdut+R4szOttPXimKDAs4wNf4fTCjoRFV+K/+BG4k5lw3cqy4L8otRMAw==
-                          -----END PUBLIC KEY-----
+                          __COSIGN_PUBLIC_KEY__
                         rekor:
                           ignoreTlog: true
                         ctlog:

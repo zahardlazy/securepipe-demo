@@ -28,7 +28,7 @@
 ---
 
 > [!WARNING]
-> `app/app.py` is a **deliberately vulnerable** Flask app. It carries seeded flaws (AWS's public example key, SQL injection, outdated libraries) so the scanners have something to catch. Do not deploy it anywhere real.
+> `app/app.py` is a **deliberately vulnerable** Flask app. It carries seeded flaws (SQL injection, outdated libraries) so the scanners have something to catch. Do not deploy it anywhere real.
 
 ## Why
 

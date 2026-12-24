@@ -162,11 +162,11 @@ Finding "cần sửa": `app.run(host="0.0.0.0")` — bad practice thật, chuy�
 5. **PR đóng không merge là mất mát thật.** Công của Hieu (tuần này) suýt mất hoàn toàn.
 6. **Gitleaks có allowlist mặc định — đừng dùng key ví dụ trong tài liệu.**
 
-   Lần đầu viết self-test, tao dùng `AKIAIOSFODNN7EXAMPLE` (key mẫu trong tài liệu AWS). Kết quả: `gitleaks detect` trả **exit 0** — không bắt. Nếu giữ nguyên, job self-test sẽ **fail sai lý do** và pipeline đỏ dù detector hoàn toàn khoẻ.
+   Lần đầu viết self-test, tao dùng `AKIA…EXAMPLE` (key mẫu trong tài liệu AWS). Kết quả: `gitleaks detect` trả **exit 0** — không bắt. Nếu giữ nguyên, job self-test sẽ **fail sai lý do** và pipeline đỏ dù detector hoàn toàn khoẻ.
 
    | Key | Kết quả |
    |---|---|
-   | `AKIAIOSFODNN7EXAMPLE` | exit 0 — **KHÔNG bắt** (allowlist mặc định) |
+   | `AKIA…EXAMPLE` | exit 0 — **KHÔNG bắt** (allowlist mặc định) |
    | `AKIA` + `ZZ7XQ2WPLMN4RTUV` | exit 1 — **bắt** ✓ |
    | `ghp_AAAA...` (GitHub PAT) | exit 0 — không bắt theo pattern này |
    | `xoxb-...` (Slack token) | exit 1 — bắt ✓ |

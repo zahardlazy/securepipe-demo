@@ -15,10 +15,10 @@ Hệ thống là một chuỗi bảo vệ cung ứng phần mềm chạy tại c
 commit -> quét -> build -> SBOM -> ký -> đẩy lên kho -> kiểm ở cửa cụm
 máy chủ -> CHO CHẠY hoặc TỪ CHỐI.
 
-LƯU Ý: app/app.py CỐ Ý có lỗ hổng (key AWS giả, SQL injection, thư viện
-cũ) để công cụ quét phát hiện. Không chạy ứng dụng này ở nơi công khai.
-Mã nguồn không chứa mật khẩu hay khóa thật; người cài đặt tự sinh ở
-thư mục ~/secrets (nằm ngoài mã nguồn).
+LƯU Ý: app/app.py CỐ Ý có lỗ hổng (SQL injection, thư viện cũ) để công
+cụ quét phát hiện. Không chạy ứng dụng này ở nơi công khai.
+Mã nguồn không chứa khóa hay mật khẩu nào. Người cài đặt tự sinh ở thư
+mục ~/secrets (nằm ngoài mã nguồn); khóa ký nằm trong Vault.
 
 1. CẤU TRÚC THƯ MỤC
 ---------------------------------------------------------------------
@@ -177,14 +177,14 @@ Không cần tải sẵn GitLab, Harbor, Vault...: Docker tự tải khi chạy.
       kubectl -n kyverno wait --for=condition=Available deploy --all --timeout=300s
       kubectl create namespace securepipe-app
 
-    BẮT BUỘC: thay khóa công khai trong repo (của lab nhóm) bằng khóa của
-    Vault vừa tạo. Lấy khóa:
+    BẮT BUỘC: mã nguồn không kèm khóa. Lấy khóa công khai từ Vault vừa
+    tạo rồi điền vào luật (hai lệnh, chạy trong thư mục onprem):
 
       docker exec -e VAULT_ADDR=http://127.0.0.1:8200 -e VAULT_TOKEN="$(cat ~/secrets/vault-root-token)" vault vault read -format=json transit/keys/cosign | python3 -c 'import json,sys; k=json.load(sys.stdin)["data"]["keys"]; print(k[max(k,key=int)]["public_key"],end="")' > k8s/cosign.pub
-      cat k8s/cosign.pub
 
-    Dán nội dung đó vào mục publicKeys của k8s/verify-securepipe-images.yaml,
-    rồi chạy:
+      python3 -c 'import re,pathlib; p=pathlib.Path("k8s/verify-securepipe-images.yaml"); k=pathlib.Path("k8s/cosign.pub").read_text().strip().splitlines(); p.write_text(re.sub(r"(?m)^( *)__COSIGN_PUBLIC_KEY__$", lambda m: "\n".join(m[1]+l for l in k), p.read_text()))'
+
+    Rồi chạy:
       cd ~/securepipe-demo && bash onprem/scripts/task2-kyverno-setup.sh
       cd onprem
 
@@ -299,7 +299,7 @@ Mở rộng lên AWS ECS (cần tài khoản AWS, có thể phát sinh phí):
 - curl báo lỗi chứng chỉ: dùng --cacert ~/lab-certs/lab-rootCA.pem ,
   kiểm lại dòng hosts ở bước 4.2.
 - Kyverno từ chối cả image của pipeline: khóa công khai trong luật chưa
-  khớp khóa Vault (bước 4.8).
+  được điền hoặc chưa khớp khóa Vault (bước 4.8).
 - Harbor không lên sau khi khởi động lại: chạy lại onprem/up.sh .
 
 9. TÀI LIỆU KÈM THEO
