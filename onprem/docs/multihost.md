@@ -80,7 +80,15 @@ Mỗi bước ghi rõ **máy / shell / user**. Đường dẫn tính từ thư m
   - Router nhà thường phát 192.168.1.x, trùng dải Dev của lab. Trường hợp này được chấp nhận: máy 2 chỉ đưa riêng 192.168.1.50 (máy Dev) qua pfSense, phần còn lại của wifi vẫn đi bình thường. `node.sh` chỉ dừng nếu chính máy 2 hoặc máy 1 có IP 192.168.1.50.
   - Nên đặt IP cố định (DHCP reservation) cho máy 2, vì máy 1 lưu IP này để tự nối lại.
 
-### Tóm tắt: 3 lần dán
+### Cách nhanh nhất: từ portal (GUI tổng)
+
+1. Máy 1: `bash ~/securepipe-demo/onprem/portal/portal.sh up`, mở **http://localhost:7007**, bấm **Enter**.
+2. **Self-service → Thêm máy vào lab** → chọn Windows hoặc Linux → **Create**. Portal hiện đúng 1 dòng.
+3. Máy mới: dán dòng đó (Windows: PowerShell *Run as administrator*; Linux: terminal có sudo). Xong.
+
+Máy 1 tự tìm máy mới (mã mời một lần), nối vào cụm và chạy 5 kiểm tra. Từng bước báo ở chuông 🔔. Máy hiện ở **Catalog → Resource → machine**. Muốn kiểm lại thì dùng template **Kiểm tra máy 2**. Dùng dòng lệnh thì vẫn như dưới: `invite.sh` in cả dòng Windows lẫn Linux rồi tự đợi.
+
+### Tóm tắt: 3 lần dán (cách cũ, vẫn chạy được)
 
 | # | Máy | Ở đâu | Dán gì |
 |---|---|---|---|

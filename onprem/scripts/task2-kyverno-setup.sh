@@ -37,6 +37,9 @@ EOP
   kubectl -n kyverno rollout status deployment "$DEP" --timeout=180s
 done
 rm -f /tmp/kyv-patch.yaml
+# at its default 128Mi limit the reports controller kept thrashing and slowed the whole host (RUNLOG)
+kubectl -n kyverno set resources deployment/kyverno-reports-controller --limits=memory=768Mi
+kubectl -n kyverno rollout status deployment/kyverno-reports-controller --timeout=180s
 
 echo "--- 3. Harbor robot secret for signature reads ---"
 curl -sS --cacert "$CA" -H "X-Vault-Token: $VT" https://vault.lab.local/v1/kv/data/ci/harbor > /tmp/kv.json

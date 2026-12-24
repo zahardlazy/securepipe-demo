@@ -4,12 +4,22 @@
 # made by GitLab are accepted). Other branches are left to the MR pipeline.
 here=$(cd "$(dirname "$0")" && pwd)
 PATH=/opt/gitlab/embedded/bin:/usr/bin:/bin
+# One JSON line per refused push, read by the operations console (page Audit).
+# GitLab's own logrotate rotates /var/log/gitlab/gitaly/*.log daily and keeps 30.
+# Logging can never change the decision: any error in it is ignored.
+LOG=/var/log/gitlab/gitaly/securepipe-refused-push.log
+record() {
+    why=$(printf '%s' "$1" | tr '\n\t"\\' '    ' | cut -c1-400)
+    printf '{"time":"%s","user":"%s","protocol":"%s","ref":"%s","old":"%s","new":"%s","reason":"%s"}\n' \
+        "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${GL_USERNAME:-}" "${GL_PROTOCOL:-}" "$ref" "$old" "$new" "$why" >> "$LOG" 2>/dev/null || true
+}
 while read -r old new ref; do
     [ "$ref" = refs/heads/main ] || continue
-    case $new in *[!0]*) ;; *) echo "GL-HOOK-ERR: main cannot be deleted"; exit 1 ;; esac
-    case $old in *[!0]*) ;; *) echo "GL-HOOK-ERR: main cannot be re-created by a push"; exit 1 ;; esac
+    case $new in *[!0]*) ;; *) record "main cannot be deleted"; echo "GL-HOOK-ERR: main cannot be deleted"; exit 1 ;; esac
+    case $old in *[!0]*) ;; *) record "main cannot be re-created by a push"; echo "GL-HOOK-ERR: main cannot be re-created by a push"; exit 1 ;; esac
     if ! out=$(sh "$here/verify_commit_signatures.sh" "$old" "$here/allowed_signers" "$new" 2>&1); then
         # GL-HOOK-ERR lines are shown to the person pushing and in the web UI
+        record "$out"
         printf '%s\n' "$out" | sed 's/^/GL-HOOK-ERR: /'
         exit 1
     fi

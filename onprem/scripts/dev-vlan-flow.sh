@@ -12,6 +12,7 @@ cat > "/etc/netns/$NS/hosts" <<HOSTS
 192.168.10.10 gitlab.lab.local
 192.168.10.20 vault.lab.local
 192.168.10.40 harbor.lab.local
+192.168.20.101 app.lab.local
 HOSTS
 in_dev() { ip netns exec "$NS" runuser -u starfall -- env HOME=/home/starfall GIT_TERMINAL_PROMPT=0 "$@"; }
 in_dev bash -s <<'INNER'

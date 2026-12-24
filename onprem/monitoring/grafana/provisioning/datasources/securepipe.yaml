@@ -1,0 +1,26 @@
+# Credentials come from ~/.securepipe-monitoring/grafana.env (600); all are read-only.
+apiVersion: 1
+deleteDatasources:
+  - {name: DefectDojo, orgId: 1}
+datasources:
+  - {name: Prometheus, uid: prom, type: prometheus, access: proxy, url: "http://sp-prometheus:9090", isDefault: true, jsonData: {timeInterval: 30s}}
+  - name: GitLab
+    uid: gitlab
+    type: yesoreyeram-infinity-datasource
+    url: https://gitlab.lab.local
+    jsonData: {auth_method: bearerToken, allowedHosts: ["https://gitlab.lab.local"], tlsAuthWithCACert: true}
+    secureJsonData: {bearerToken: $GITLAB_TOKEN, tlsCACert: "$__file{/run/ca-bundle.pem}"}
+  - name: Harbor
+    uid: harbor
+    type: yesoreyeram-infinity-datasource
+    url: https://harbor.lab.local
+    basicAuth: true
+    basicAuthUser: $HARBOR_USER
+    jsonData: {auth_method: basicAuth, allowedHosts: ["https://harbor.lab.local"], tlsAuthWithCACert: true}
+    secureJsonData: {basicAuthPassword: $HARBOR_SECRET, tlsCACert: "$__file{/run/ca-bundle.pem}"}
+  - name: K3s
+    uid: k3s
+    type: yesoreyeram-infinity-datasource
+    url: https://k3d-securepipe-serverlb:6443
+    jsonData: {auth_method: bearerToken, allowedHosts: ["https://k3d-securepipe-serverlb:6443"], tlsAuthWithCACert: true}
+    secureJsonData: {bearerToken: $K8S_TOKEN, tlsCACert: "$__file{/run/ca-bundle.pem}"}

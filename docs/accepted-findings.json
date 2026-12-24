@@ -14,16 +14,6 @@
   ],
   "semgrep_error_findings": [
     {
-      "fingerprint": "app/app.py:generic.secrets.security.detected-aws-access-key-id-value.detected-aws-access-key-id-value:10",
-      "reason": "[SEEDED #1] secret gia de test scanner. Gia tri that da bi redacted tuan truoc (github push protection), hien la placeholder — rule van match theo ten bien AWS_ACCESS_KEY_ID. Khong phai credential that. | Re-review 2026-12-06: planted demo flaw still present in app/app.py:10; kept for the defense (previous date 2026-10-22).",
-      "review_by": "2027-01-15"
-    },
-    {
-      "fingerprint": "app/app.py:generic.secrets.security.detected-aws-secret-access-key.detected-aws-secret-access-key:11",
-      "reason": "[SEEDED #1] secret gia (AWS public example format, khong hoat dong) de chung minh Gitleaks/Semgrep/TruffleHog bat duoc secret. Xoa khoi app.py khi het nhu cau demo. | Re-review 2026-12-06: planted demo flaw still present in app/app.py:11; kept for the defense (previous date 2026-10-22).",
-      "review_by": "2027-01-15"
-    },
-    {
       "fingerprint": "app/app.py:python.flask.security.injection.tainted-sql-string.tainted-sql-string:35",
       "reason": "[SEEDED #3 - bonus for SAST] SQL injection CO Y (f-string + request.args, xem comment dong 24) — vat lieu demo Semgrep. Finding nay ton tai tu truoc nhung TANG VINH do app.py co UTF-8 BOM lam semgrep khong parse duoc file; BOM da duoc Phuc go bo trong PR #25 (BUG-003) nen rule python.* bat dau match. Chua vao baseline ngay 17/10 sau khi gate chan PR #25 (dung hanh vi). | Re-review 2026-12-06: planted demo flaw still present in app/app.py:35; kept for the defense (previous date 2026-10-23).",
       "review_by": "2027-01-15"

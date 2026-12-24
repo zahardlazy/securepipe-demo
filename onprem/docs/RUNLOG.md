@@ -444,3 +444,484 @@ Environment: Windows 11 + WSL2 Ubuntu-24.04; repo at `~/securepipe-demo`; every 
 - Checked: PowerShell parser 0 errors; the PowerShell->WSL helper (script on stdin, base64 args) ran on machine 1; `.wslconfig` merge tested on three temp copies (empty, nat + other sections, already mirrored). Not yet run end to end on machine 2.
 - Why not NetBird/Headscale/ZeroTier: extra control plane, and they are L3 meshes; the lab needs VLAN 200 at L2 behind pfSense.
 - End to end on the real machine 2: the invite line pasted into an admin PowerShell ran `join-windows.ps1` (keepalive task running, ssh and securepipe-node active, host key printed = pinned SHA256:crFm…); the printed line on machine 1 joined in 21 s and `verify-node.sh` gave 5 PASS / 0 FAIL. Fix: the key check now compares the key body, not the whole line (the first run added the key a second time because the older copy had a comment); duplicate removed on machine 2. Not tested: a Windows PC without WSL.
+
+## 2026-12-10 — one-paste Linux join + SecurePipe portal (GUI tổng)
+
+- Linux one-paste rehearsal on a fresh container (sp-m2sim, Ubuntu, no WSL marker): `invite.sh` printed both lines; the Linux line ran `join-linux.sh` (SSH up, key added, READY). `find-node.sh` found it on 172.30.0.0/24 with the invite code, then add-node joined it in 53 s: isolation as designed and MTU 1370 OK. Container and network removed afterwards.
+- Real machine 2 restored right after: `add-node.sh ssh root@192.168.1.29` DONE in 21 s, `verify-node.sh` 5 PASS / 0 FAIL.
+- Portal = Red Hat Developer Hub 2.1 via upstream rhdh-local (pinned 9bbe02d, not forked). `onprem/portal/setup.sh` copies our 3 override files into the paths upstream documents and writes `~/rhdh-local/.env` (600) from ~/secrets, Vault kv/ci/sonarqube and dashboard/.env. `portal.sh up|down|status` also starts the join service.
+- Plugins (all published builds): GitLab 7.0.1 (overlay), Kubernetes and Topology, Scorecard with the SonarQube module, scaffolder http-request, notifications and signals. LLM assistant, quickstart and Segment are off.
+- Issues fixed while bringing it up:
+  - symlinked config files are invisible inside the container, so they are copied instead;
+  - RHDH 2.1 runs the new frontend system: legacy mountPoints have no effect and tabs come from the plugins;
+  - the overlay SonarQube frontend fails to load under the new frontend system, so Scorecard is used;
+  - the K8s plugin ignored `caData`, so the K3s CA goes into the `NODE_EXTRA_CA_CERTS` bundle;
+  - 403 on limitranges, resourcequotas and metrics: `k8s-portal-read.yaml` grants read only;
+  - `/api/join` answered before `invite.sh` had produced the lines; it now waits up to 60 s;
+  - the empty upstream home page was turned off.
+- The old handwritten Nodes page (`index.html`, `nodes-ui.sh`) is removed. `server.py` is now a headless join service: it binds to the lab gateway, requires a token, posts notifications and writes the machines catalog.
+- Verified (Playwright in a container, `http://localhost:7007`):
+  - Gitlab tab: contributors, languages, MR stats, pipelines table;
+  - Scorecard: SonarQube 0 smells / 0 bugs / security rating 5 / 0 hotspots (live from the server);
+  - Kubernetes: 1 pod, no fetch errors after the RBAC fix;
+  - 5 machines listed: 4 on machine 1 and sp-node-m2 on machine 2, all Ready;
+  - template "Thêm máy vào lab" (linux) returns the pinned join line, and the job is cancelled through the proxy;
+  - test notification shown in the bell;
+  - RHDH container 0.6 GB RSS (limit 2 GB).
+- Verify: `bash onprem/portal/portal.sh status`, then open http://localhost:7007 → Catalog → securepipe-demo.
+
+## 2026-12-10 — demo scenes in the portal (whole demo from one page)
+
+- Every demo scene is now a Self-service template in the portal (`portal/catalog/demo.templates.yaml`). The task page that RHDH already ships shows each step turning green live, then a results table. `portal/lab_actions.py`, mounted in the join service under `/api/demo/`, runs the existing `onprem/demo/*.sh` scripts or reads the real APIs. Secrets stay server-side.
+- Run through the portal (scaffolder API, plus a Playwright check of the task page):
+  - Scene 1: gitleaks blocks a random AKIA key in 2 s.
+  - Scene 1b: CI catches the secret (MR !32, pipeline #204 failed at gitleaks, later stages skipped); cleaned up.
+  - Scenes 2–3: dev1's push to main is rejected; MR !31 pipeline #203 runs scans and gate only; cleaned up.
+  - Scene 4: new main pipeline #202, 15/15 jobs green, one step each, 6 min 50 s. Summary: digest sha256:e5f0690c…; Harbor referrers carry the signature, CycloneDX SBOM, SLSA v1 provenance and vuln-summary; the running pod matches that digest.
+  - Scenes 5–6: cosign verify gives 3 PASS. Evidence:
+    - Vault: transit key cosign is ecdsa-p256 and not exportable; the full gitlab-ci policy is shown; the JWT role has TTL 900 s and is bound to project securepipe/securepipe-demo, ref main;
+    - DefectDojo: finding counts;
+    - Kyverno: 2 ClusterPolicies in Enforce.
+  - Scenes 7–8: 6 cases in 60 s. Signed: ALLOW. Unsigned, docker.io, CVE critical, missing scan attestation: DENY, with Kyverno's own message. Tag repoint: blocked by Harbor (immutable).
+- `docs/demo-script.md` now leads with the portal-only run sheet; the old tool-by-tool script is kept as the fallback appendix.
+- Verify: open http://localhost:7007 → Self-service → any "Cảnh …" → Create.
+- Follow-up, same day: the "Cảnh N" scene templates were replaced by real operations (`portal/catalog/operations.templates.yaml`): Chạy pipeline CI/CD, Triển khai image lên K3s (any image, Kyverno decides), Xác minh image (cosign with the Vault key, any image), Kiểm thử chính sách triển khai, Tổng quan bảo mật, and three security checks.
+- Verified through the portal:
+  - deploy with the image field left empty: ALLOW, the pod ran, then was deleted;
+  - deploy `task3-unsigned:test`: blocked ("no matching signatures found");
+  - deploy `nginx:1.27`: blocked by restrict-image-registries;
+  - verify with the image field left empty: 4 checks valid;
+  - verify `task3-unsigned`: 4 checks invalid.
+- 2026-12-10, portal clean-up (not committed):
+  - SecurePipe logo (`portal/securepipe-logo.svg`, passed as `SECUREPIPE_LOGO`).
+  - Hidden: APIs, Docs, Learning Paths, catalog import, and the scaffolder Editor/Actions/Templating Extensions tabs.
+  - Home shows only templates and catalog entities.
+  - Verify: open localhost:7007; Playwright showed Guest is asked once per browser and then remembered.
+- 2026-12-10, portal acceptance round (not committed, waiting for owner review):
+  - Auto sign-in, no Guest screen: index template patched from the pinned image plus `portal/app-overrides/securepipe-autologin.js`.
+  - SecurePipe name, icon and red theme; no "Red Hat" or "Developer Hub" text on Home, Catalog, Thao tác, entity, Notifications or Catalog Graph (Playwright text check).
+  - Plugins disabled: extensions (Administration) and adoption-insights. Header app launcher, help and starred are hidden. Sidebar "Thao tác" added.
+  - Big headings in results: PASS/FAIL and ALLOW/DENY.
+  - Incident operations in `lab_actions.py`: attack, alerts, quarantine, recover.
+  - GUI-only run recorded to `onprem/tmp/video/securepipe-incident-demo.webm` (3:25, gitignored).
+  - Not fixable by config: the task page breadcrumb shows the task UUID. The scaffolder's task route hard-codes `entry:{label:taskId}`.
+- 2026-12-10, portal switched to English (not committed):
+  - Translated: templates (generator now in repo: `portal/gen_operations.py`), catalog entities, the add-machine template, sidebar ("Operations"), and backend result and notification text (`lab_actions.py`, `multihost/nodes-ui/server.py`).
+  - Playwright scan of 13 pages found no Vietnamese text.
+  - Backup video re-recorded in English: `onprem/tmp/video/securepipe-incident-demo.webm` (3:28, 1920x1080, recorded at viewport size then scaled; the first takes filled only a quarter of the frame).
+- 2026-12-11, portal sign-in with GitLab and roles (not committed, waiting for owner review):
+  - Guest provider and the auto-login script removed; `signInPage: gitlab`; OAuth application "SecurePipe Portal" created by `portal/gitlab-oauth.sh` (credentials in `~/secrets/gitlab-oauth-portal-*`).
+  - Users root, dev1, reviewer1 and group securepipe imported from GitLab. Roles: `portal/rbac/rbac-policy.csv` and `permission.rbac` in `app-config.local.yaml`.
+  - Proxy `/securepipe-join` was open without sign-in; now the join service verifies the portal's token (`portal/portal_identity.py`, `tests/test_portal_identity.py`).
+  - Verified: guest endpoint 404, catalog and proxy without sign-in 401, sign-in button leads to the GitLab login page. NOT verified: a complete sign-in and the role matrix with real accounts (the owner types the passwords).
+  - Startup: `up.sh` and `scripts/task1-k3d-agents.sh` waited for machine 2 and failed when it is off; they now wait only for this machine's nodes. `up.sh` also starts the portal and the linked GUIs.
+  - Cause of "Harbor is down after a restart": containers lose the race for harbor-log; `up.sh` repairs it, but `securepipe-lab.service` is disabled, so nothing runs `up.sh` at boot.
+  - Tests: demo-verify all pass, demo-kyverno 6/6.
+  - Pipeline 205 on main: 15/15 success. Fixed `up.sh` ran to the end with machine 2 off.
+  - `securepipe-lab.service` is still disabled: the agent's attempt to enable it (root) was blocked by the app's permission check. After a restart run `up.sh` by hand, or enable the unit as root.
+  - Sign-in uses a full-page redirect instead of a pop-up (`enableExperimentalRedirectFlow: true`). Verified: the button leads to the GitLab login page in the same tab. NOT verified: the way back after the password.
+- 2026-12-11, operations console (not committed, waiting for owner review):
+  - New `onprem/monitoring/`: Grafana 12.3.1, Prometheus 3.5.0, blackbox exporter 0.27.0; http://localhost:3000. Start: `monitoring/monitoring.sh up` (also called by `up.sh`; `down.sh` stops it).
+  - Layout follows GitLab's security dashboard (viewed on docs.gitlab.com) and Grafana's dashboard guidance. Dashboard 10620 (GitLab CI) was viewed and not used; Kyverno's official dashboard mostly queries the newer policy types, while this lab uses ClusterPolicy.
+  - Data is read live from GitLab, Harbor, the K3s API, Kyverno metrics and health probes. DefectDojo is not connected: only its admin token exists, which is more than a viewer needs.
+  - K3s access: ServiceAccount `securepipe-monitoring/monitoring`, read-only, no Secrets. State and tokens: `~/.securepipe-monitoring` (700), `~/secrets/grafana-admin-password`.
+  - Sign-in: GitLab OAuth application "SecurePipe Operations", members of group securepipe only; root is Admin, others Viewer.
+  - Verify: `python3 monitoring/check_dashboards.py` runs every panel query: 13/13 pass. Open incidents (14) and pass rate (82.6 %) match the GitLab API.
+  - Verified: without sign-in the API returns 401 and the home page leads to GitLab. NOT verified: a complete sign-in, `up.sh`/`down.sh` with the new lines.
+- 2026-12-11, operations console rebuilt from the Flow Monitor (not committed, waiting for owner review):
+  - New `onprem/console/` at http://127.0.0.1:18095, a copy of `onprem/dashboard` rebuilt with Primer (`@primer/react` 38.49.0, GitHub's design system). The Flow Monitor on 18092 was not changed and still runs.
+  - Layout follows GitLab and GitHub as viewed on screen: sidebar, breadcrumbs, list, detail, log with a metadata column. It keeps the timeline, system map, delivery figures and per-service facts, and adds full logs (jobs, containers, pods), pipeline history, incidents and images.
+  - Wrong states fixed there: K3s is a warning, not down, when only a joined machine is off; SonarQube and the image scanner report their containers; `commit-signature` and `sonarqube` jobs have nodes; vulnerabilities come from the running image.
+  - Access added: Role `securepipe-console-logs` (`pods/log` in `kyverno` and `securepipe-app`) for the existing `dashboard-ro` ServiceAccount; new read-only Vault token, as the old one was already invalid (sign and KV reads: 403). Credentials: `~/.securepipe-console/env` (0600).
+  - `up.sh` starts it, `down.sh` stops it; the portal entity links to it. These lines were only syntax-checked.
+  - Verify: `cd onprem/console && .venv/bin/python -m backend.test_logs`; browser click-through passed: 15/15 job logs, 31/31 container and pod logs, search, filters, download, map, both themes, 900 px width.
+  - Limits: no sign-in (127.0.0.1 only); DefectDojo findings not shown (no read-only role); log masking is by pattern.
+  - Grafana on localhost:3000 is now the metrics view; a complete GitLab sign-in there was seen working.
+
+## 2026-12-11 (evening): console look, demo video of the real process
+
+- **Console (`onprem/console`, 18095)**: layout, colours and font follow GitLab, single-value panels follow Grafana. New: search (`/`), failure reason on Overview, incident timeline with who acted and after how long. Dark by default. The old dashboard (18092) is unchanged.
+- **Log viewer fix**: a failed job sometimes opened with the first error outside the window (2 of 8 tries), because the box changed size after the jump. It now holds the place until the reader scrolls. 21 of 21 tries correct after the fix.
+- **Demo video**: `onprem/demo/video/record.sh` -> `onprem/tmp/video/securepipe-demo.mp4` (1920x1080, 3 min 58 s, not in git). Real commands in real shells, then the console. Pipeline waits are sped up and marked "Tua nhanh".
+  Run of 22:31: #212 stopped at quality-gate (4 critical in django 1.11.0), #213 passed, MR !36 approved and merged by reviewer1, #214 released 1.1, unsigned image denied (the kubectl command took 0.2 s), incident #28 reported after 12 s and resolved after 39 s, second push refused with 401, application answered 80 of 80 requests.
+  The 39 s is a scripted response without thinking time. The report time depends on the one-minute timer (12 s and 28 s in two runs). `incident.py respond` acts with the root token, so GitLab and the console show "by root".
+- **Failed attempts**: (1), (2) the first click did not reach the console, because the page layer and the drawn pointer covered it; filming every frame also slowed pipeline #206 to 9 min 35 s. (3) complete, but the terminal cut off its last lines. (4) is the delivered one.
+- **Test data**: 14 test incidents (#13-#26) were closed in GitLab with a note. They can be reopened.
+- **Verify**: `onprem/tmp/mon/t.js` 40 of 40; `cd onprem/console && .venv/bin/python -m backend.test_logs`. After a recording, `python3 onprem/demo/video/restore.py` releases version 1.0 again.
+
+## 2026-12-12 (night): new slides, full stop and start, measurements, AWS admission hook
+
+- **Slides**: new deck `onprem/tmp/deck/SecurePipe-C1NE10-Defense-v7.pptx` (not in git), 22 slides and 2 appendix slides after the course guide. Contents list, section menu, Contents / Previous / Next buttons. Every link target checked by script (269 links, 0 wrong); exported with PowerPoint and checked for text overflow. Roles: 4 members x 4 project phases, one job each, from the Project Plan and the commit history.
+- **Measured** (`tests/measure_admission.py 20`): 20 of 20 unsigned images denied, 0 of 20 signed images denied by mistake, a signed pod takes 2.3 s longer than an unchecked one (median; an earlier run gave 3.1 s). The first version opened one GitLab incident per round; those test incidents (#29 and later) were closed with a note, and the script now uses one pod name.
+- **Stop and start**: `down.sh` (66 s) and `up.sh` of this branch run for real on the main checkout's folder. Found: a portal failure stopped `up.sh` before the console and Grafana were started, and `portal/setup.sh` did not find the dashboard settings from a worktree. Both fixed; second run of `up.sh` ended with "lab stack is up and healthy" and 11 of 12 pages answered 200 (`sonarqube.lab.local` has no name entry in WSL; `test_sonarqube.sh` passes).
+- **Tests**: all non-root tests pass, `demo-kyverno.sh` 6 of 6. `test_cluster_workers.sh` failed only because machine 2 is off; it now counts this machine's nodes. NOT run: the four VLAN and pfSense tests, they need root. `securepipe-vlan.service` is inactive and disabled, so the containers are not attached to the VLANs at the moment.
+- **Kyverno**: the 768Mi limit of the reports controller is now in `scripts/task2-kyverno-setup.sh`.
+- **AWS admission hook** (`onprem/aws/admission`, commands `up`, `deploy`, `fake` of `scripts/aws-demo.sh`): an ECS deployment hook (PRE_SCALE_UP) checks the same four proofs as Kyverno before a task starts. `tests/test_aws_admission.mjs`: 10 of 10, including the real signed image in Harbor. NOT yet run on AWS: needs `aws login`.
+- **Console**: heavier text weights.
+- **Video, takes 1 and 2**: `demo/video/record.sh` now records in three takes (`build`, `attack`, `aws`) and joins them, so one failed check does not cost the whole recording. Parts 1 to 4 are recorded: pipelines #218 (failed at quality-gate), #219, #220; attack blocked in 0.2 s, reported after 33 s, resolved after 79 s (incident #75), application answered 115 of 115 requests. Two stopped takes left incidents #73 and #74, both resolved with `incident.py respond`.
+- **AWS admission hook, run for real (Sydney, 12 December)**: `aws-demo.sh up`, approved by the project owner in the `production` environment (run 48823108362). ECS accepts the PRE_SCALE_UP hook on a ROLLING service. Two faults found and fixed: the hook's role needs `ecs:DescribeServiceRevisions` on the service as well, and a revision lists its images only after a task has started, so the hook reads the task definition (`ecs:DescribeTaskDefinition`). Both faults made it refuse, not allow. Also found: the GitHub workflow ended green although ECS had rolled back; `aws-demo.sh` now checks the final state of the deployment itself.
+  - Signed image 1.0 and 1.1: `ALLOW`, deployment SUCCESSFUL, HTTP 200.
+  - Unsigned image: `DENY: no valid signature, SBOM, provenance, scan summary`, ROLLBACK_SUCCESSFUL after 3 s, 0 tasks requested, the application stayed on its version.
+  - After the recording `aws-demo.sh sleep`: no task, no load balancer, no NAT gateway, no elastic IP. Credits left: US$119.6.
+- **Video**: `onprem/tmp/video/securepipe-demo.mp4` (not in git), 5 min 13 s, five parts, AWS included. Slides rebuilt with it: goal G6 is met, slide 15 shows the AWS result, first limit is now "everything depends on one computer".
+
+### 2026-12-12 — console: Live step no longer claims a run it did not deploy
+- What: `console/frontend/src/pages/Overview.jsx` — the Live step after Deploy shows the app's health only when `deploy-securepipe` succeeded in that run; otherwise a grey "skipped" icon and "Old version kept · N/N ready" (or "Waiting for deploy" while the run is going). Dashed connector before Live, because it is the running app, not a pipeline stage. Sub-labels under stage names use a new dimmer colour `--fgColor-subtle` at 12 px (`theme.css`, `console.css`); skipped stages read "Skipped".
+- Result: `npm run build` OK; Overview on 18095 renders for the latest (passed) run with a tick on Live. The failed-run case was checked in code only, not seen on screen (latest run is green).
+- Checked: repo `zahardlazy/securepipe-demo` is PUBLIC (`gh repo view`), repo and `tree/onprem/shift` return HTTP 200; slide 22 note corrected.
+
+## 2026-12-12 — AWS operator key, demo runner, full demo rehearsal
+- **AWS operator key.** `onprem/aws/operator/make-key.sh` (Terraform, admin profile `securepipe`) created IAM user `securepipe-lab-operator` with policy `run-aws-demo` (ap-southeast-2 only; IAM writes limited to `role/securepipe-lab-*`). The key goes straight into profile `securepipe-key`, never printed. `onprem/scripts/aws-demo.sh` uses that profile by default, so no `aws login` is needed. Verified with the key only: `aws-demo.sh status`, `sleep` and `hook` returned 0. `up` and `fake` were not run with it.
+- **Demo runner.** `onprem/demo.sh check|1|2|3|4|5|reset` runs the five demo steps, prints each real command and a "LOOK AT THE CONSOLE" hint.
+- **Full rehearsal:** `demo.sh 1 && 2 && 3 && 4 && reset` → ALL PASSED. Step 1 stopped at the quality gate (pipeline #223). Step 2: MR pipeline green, 1.1 live and signed. Step 3: unsigned push to Harbor accepted, `kubectl set image` denied by Kyverno ("no matching signatures"), incident #76 opened 42 s later. Step 4: stolen robot password refused after respond. Reset: app back to 1.0, no incidents, no running pipelines.
+- **Console:** Overview "Latest pipeline" Live step now shows a tick only when `deploy-securepipe` succeeded in that run; otherwise "Old version kept" or "Waiting for deploy". Verify: open http://127.0.0.1:18095 during a running or failed pipeline.
+
+## 2026-12-12 — English video text, English gate log, document set v1.8
+- **Video in English**: `demo/video/record.js` and `stage.html` translated; bottom bar rebuilt so the caption (centred, white) sits apart from the part names (thin strip on top, current part in amber). Step names shortened so the labels fit.
+- **Quality gate log in English**: `ci/scripts/quality_gate.py` messages translated; logic and the `QUALITY GATE: PASS|FAIL` line the console parses are unchanged. Sample run: django 1.11.0 CRITICAL still blocks (exit 1). Delivered to the lab GitLab main through MR !44 (pipeline #232, 6/6), merged by reviewer1, main pipeline #233 15/15 (359 s), app back to 1.0.
+- **Take 1 re-recorded**: #234 stopped at quality-gate (English log), #235 passed, MR !45 merged, #236 released 1.1.
+- **Document set v1.8** (`onprem/tmp/v1.8/`, not in git): built by `make_v18.py` from v1.7. Content brought to 12/12: second machine, operations console, Grafana, portal, incident response, AWS PRE_SCALE_UP hook, measured admission figures; FR-17..19, flows 13-15, D10-D11, TC-25..28; Phuc's role (application, SBOM, from commit history); "admission control on AWS" removed from out of scope. Logos (Simple Icons 16.40.0, CNCF artwork, Sigstore, Semgrep, DefectDojo, Gitleaks, Syft repos, Wikimedia for AWS) in tool tables and list items. Word updated contents and table lists and exported PDFs; merged file `final/C1NE.10-SecurePipe-Documents-v1.8.pdf`, 105 pages, with bookmarks. Text check: no "Version 1.7", no "admission control on AWS".
+- **Takes 2 and 3 re-recorded, video joined**: attack take: fake image blocked in 0.3 s, incident #77 reported after 15 s, resolved after 50 s, app answered 85/85. AWS take: `aws-demo.sh deploy` ALLOW for sha256:cfab0730…, version 1.1 on the ALB; `aws-demo.sh fake` DENY, ROLLBACK_SUCCESSFUL, app still 1.1. `record.sh join` -> `tmp/video/securepipe-demo.mp4`, 322 s, 1920x1080.
+- **Fault in `aws-demo.sh up` found and fixed**: the hook stays attached while asleep, and `up` ran `terraform apply` (new digest + load balancer) before copying the image and its proofs to ECR. The hook refused it (log 04:30:55Z "DENY … no valid signature") and ECS rolled back to the revision without the load balancer, so the ALB gave 503 although GitHub run 48931290291 (#10) ended green. Fix: `up` copies the image first when the ECR repository exists; new `wake` command (copy, apply, wait for the deployment, check the ALB) brings the service back without a GitHub run. Verify: `aws-demo.sh wake` -> `/health {"status":"ok"}`, `/ {"version":"1.1"}`. Note: editing the script from Windows dropped its exec bit (first AWS take showed "Permission denied"); restored with `chmod +x`.
+- **Back to 1.0 and AWS asleep**: `aws-demo.sh sleep` -> "asleep: no Fargate task, no load balancer". First `restore.py` run stopped with HTTP 400 from GitLab (body not captured, cause not established; no MR or branch was left open). Rerun: MR !46, pipeline #237 success, merged by reviewer1 (d806930d), main pipeline #238 success, app answers version 1.0.
+- **Pushed** branch `claude/great-mclean-077092` (commit c0e7a51) to GitHub with the owner's approval. The first `git push` waited for a username (git had no credential helper for GitHub); rerun with `-c credential.helper='!gh auth git-credential'` for that one command, no config changed.
+- **Slide numbers checked** (`onprem/tmp/v1.8/so-lieu-slide.*`, not in git): every number of deck v15 traced to RUNLOG, GitLab/GitHub runs or the cited outside source (SEC 8-K "fewer than 18,000", GHSA-mrrh-fwg8-r2c3 "over 23,000 repositories", NVD API CVSS 10.0 for CVE-2024-3094; GitHub run 47531018258: 9/9 success). "38 passed" had no RUNLOG line: `run_all.sh` rerun 12/12 gives 38 PASS lines, 1 FAIL (machine 2 off), root tests skipped; `test_aws_admission.mjs` and `measure_admission.py` were looked up in the main checkout's folder, where they do not exist yet.
+- **Deck v16** (`onprem/tmp/deck/SecurePipe-C1NE10-Defense-v16.pptx`, `make_v16.py`, not in git): brought in line with docs v1.8 and the 12/12 work: cloud check date, ECS hook (slides 8, 21, 22), measured admission numbers (13), backup video (14), slide 16 screenshots all from one run (#234, #236, hotfix:1226, incident #77, 50 s), reviewed findings (18), new limits from the v1.8 future work (22). Exported with PowerPoint: 26 slides, 87 links as in v15, no stale phrase left.
+
+## 2026-12-12 — Defense deck v17 (slides 10, 11, 15, demo split)
+- What ran: `make_v17.py` (kept in `onprem/tmp/deck/`, not committed) builds v17 from v16. Fresh console screenshots were taken with Playwright inside the `sp-demo-recorder` image (`--network host`, viewport 740 px, scale 3) from `http://127.0.0.1:18095/#/pipelines/234` and `#/pipelines/236/jobs`. PowerPoint exported the PDF.
+- Changes: slide 10 adds machine 2 (VLAN 200 worker), the ECS Lambda hook and an Operations box. Slide 11 now says "We gain: The key never leaves Vault / We give up: A public record of signing". Slide 15 gets a Result column (brown ALLOWED, brick DENIED). The old slide 16 becomes three slides: gate stops django (#234), fix signed and deployed (#236, 7 steps with durations from the Jobs tab), attack blocked (terminal text from frame a26 of `part-attack.mp4`, incident #77 timeline). Deck is now 28 slides. The photo credit for the seal photo now says slide 25.
+- Facts checked: `onprem/tmp/video/result.json` gives MR 45, pipelines 234/235/236, incident 77, blocked in 0.3 s, reported 15 s, total 50 s. The incident times are in UTC: WSL showed 08:01 UTC with "4h ago" on the console.
+- Result: 28 slides, 93 navigation links. Every Next/Previous button points to the neighbouring slide and every page label reads n/28. The answer sheet `onprem/tmp/v1.8/so-lieu-slide.*` is renumbered for v17.
+- Verify: open `onprem/tmp/deck/SecurePipe-C1NE10-Defense-v17.pdf`, slides 10, 11 and 15–18.
+- **Deck v18** (`onprem/tmp/deck/make_v18.py`, not in git): slide 11 drops the "We give up" box (the missing Rekor public log meant nothing to the audience). One box remains, "Why Vault: CI can ask Vault to sign, but never sees the key", and the notes no longer mention Rekor. Rendered with PowerPoint: 28 slides.
+- **Deck v19** (`onprem/tmp/deck/make_v19.py`, not in git): slide 11 rebuilt as four numbered steps in plain words: check the code, check the libraries, build and sign, store and allow. Each step names its tools and what they do. The table and the Vault box are gone; the notes explain each tool. Rendered with PowerPoint: 28 slides.
+- **`aws-demo.sh logs` added** (read only): it lists the admission hook's ALLOW/DENY lines from `/aws/lambda/securepipe-lab-admission` and how each ECS deployment of `securepipe-lab-service` ended, in UTC. Default window is the last 48 h; `logs 2026-12-12` shows one day. Verified with `logs 2026-12-12`: the AWS part of the video is the ALLOW at 06:57:04 for sha256:cfab0730… (deployment SUCCESSFUL) and the DENY at 06:59:09 for sha256:e69088bb… (ROLLBACK_SUCCESSFUL). `part-aws.mp4` was closed at 07:00:09 UTC. The log group keeps 30 days (`aws/admission/main.tf`), so these lines last until about 11 January 2027.
+- **Console K3s "Warning"**: "4 of 5 nodes ready … machine sp-node-m2 is offline". The second machine is switched off; nothing else is wrong.
+- **Pushed** commit def1662 (aws-demo.sh logs, RUNLOG) to origin/claude/great-mclean-077092 with the owner's approval; branch now even with origin.
+
+## 2026-12-12 — Console: AWS page (added, nothing existing changed)
+- Plan: `docs/plans/2026-12-12-console-aws-page.md`. The owner chose the long-lasting option: a separate read-only AWS user.
+- New files:
+  - `console/backend/aws.py`: AWS CLI with profile `securepipe-console`; only `logs:FilterLogEvents`, `ecs:DescribeServices` and `ecs:ListServiceDeployments`. Called only while the page is open, cached 60 s, account numbers masked.
+  - `console/backend/test_aws.py`.
+  - `console/frontend/src/pages/Aws.jsx`.
+  - `aws/console-reader/` (Terraform user `securepipe-lab-console-reader` plus `make-key.sh`, same pattern as `aws/operator`).
+- Existing files, additions only (`git diff --numstat`): `app.py` +6 lines (route `/api/aws`), `App.jsx` +2 lines (menu entry, route) and 2 import lines extended, `README.md` +7 lines. A Windows-side edit had turned every line of `app.py` and `App.jsx` into CRLF; this was found in `git diff` and converted back to LF before the restart.
+- Checks:
+  - `backend.test_logs` OK and `backend.test_aws` OK.
+  - `npm run build` OK; its only warnings come from `node_modules` and the chunk size.
+  - `start.sh restart`: `/api/state` has the same 14 top-level keys before and after (25 nodes, 77 incidents, 10 images). Pipelines 234 and 236, job log 1413 and incident 77 notes all answer HTTP 200. Overview, pipeline #236 Jobs and incident #77 look as before.
+  - A temporary console on port 18096, using the operator profile, served only to look at the page with real data. I started it and stopped it (pid 1662401). It showed ALLOW 06:57:04 and DENY 06:59:09 of the video, and the rollback at 06:59:07 paired with the DENY.
+  - The real console shows one clear message until the key exists.
+- Not done: the read-only key. The admin session of profile `securepipe` has expired, so the owner must run `aws login --profile securepipe` first. After that, `aws/console-reader/make-key.sh` creates the user and its key.
+- Monitoring review, flow commit → AWS, checked in the repository:
+  - No alert is sent anywhere: `prometheus.yml` has no `rule_files` or `alerting`, and no Grafana alert rule was found.
+  - A push to main that the server hook refuses (`gitlab-hooks/pre-receive`) is printed only to the pusher, so neither the console nor Grafana keeps a trace of it.
+  - No Vault audit device is configured in the repository, so it is not recorded who asked Vault to sign. Not checked on the live Vault.
+  - Also known: GitHub Actions runs and DefectDojo findings are not in the console, and Kyverno events leave K3s after about 1 h (the incident keeps them).
+
+## 2026-12-12 — Read-only AWS key created; the three monitoring gaps closed (additive)
+- **AWS key.** After the owner ran `aws login --profile securepipe`, `aws/console-reader/make-key.sh` created IAM user `securepipe-lab-console-reader` (Terraform: 2 added) and stored its key as profile `securepipe-console` in `~/.aws/credentials`.
+  - The key can only read: a test `ecs update-service` with it returned AccessDeniedException.
+  - `/api/aws` now answers with no error: 21 decisions and 22 deployments in 24 h, service asleep.
+- **Vault audit log.**
+  - `vault/enable-audit.sh` turns on a file audit device writing to `/vault/logs/audit.log`.
+  - `vault/rotate-audit.sh` rotates the file past 32 MB, keeping one old file, then SIGHUP makes Vault reopen it. `up.sh` runs it after the unseal step. A forced rotation was tested: Vault logged "reloading file audit backend", stayed unsealed and wrote a new file.
+  - Growth measured at about 14 MB/day, mostly the monitors' polling.
+  - Mistakes I made and fixed:
+    - For 7 minutes the device wrote to stdout, so the Vault container log keeps 55 HMAC-hashed JSON lines; removing them needs root, so they stay.
+    - For 1 minute it wrote to `/vault/data/audit/audit.log`. That folder is Vault's own storage (audit salts), so I moved the device and deleted only that one file; Vault's UUID folders are untouched.
+  - The JWT role was NOT changed: the live role has `bound_audiences: https://vault.lab.local`, while `scripts/task1-vault-jwt-setup.sh` says `vault.lab.local`. Re-running that script would break CI login; fix the script before re-running it.
+- **Refused pushes to main.**
+  - `gitlab-hooks/pre-receive` now also writes one JSON line per refused push to `/var/log/gitlab/gitaly/securepipe-refused-push.log` (GitLab's logrotate: daily, 30 kept). The decision logic is unchanged, and an error while logging is ignored.
+  - Tested old and new hook side by side in the gitlab container on 4 inputs (delete main, re-create main, unsigned commit, other branch): same exit codes and same messages.
+  - Installed with `gitaly hooks set`, reusing the live `allowed_signers` and the verify script: the verify script is identical to the repository's, and `allowed_signers` is unchanged.
+  - Not tested with a real push.
+- **Alerts.**
+  - `monitoring/prometheus/alerts.yml` holds 3 rules: ServiceDown (2 m), MetricsUnreachable (5 m), CertificateExpiresSoon (< 14 days for 1 h). `prometheus.yml` gained `rule_files`.
+  - `promtool check` and the unit test `alerts.test.yml` pass. Prometheus was reloaded with SIGHUP: 3 rules, health ok; 12/12 targets up.
+  - Not done: there is no Alertmanager, so nobody is notified by mail or chat. Alerts show on the console page Alerts and in Prometheus.
+- **Console** (additions only): backend `audit.py`, routes `/api/audit` and `/api/alerts`, pages Audit (Secure) and Alerts (Operate), `test_audit.py`.
+  - Reads are Docker GET only: the archive of one file, and the Prometheus container address on the `lab` network.
+  - Checks: `test_logs`, `test_aws` and `test_audit` OK; build OK; after the restart `/api/state` is identical in keys and counts. The old pages and the new pages were checked in dark and light themes.
+- **Found, not fixed (the 18092 dashboard must stay untouched):** the old dashboard on 18092 calls Vault every 30 s with an invalid token. It shows "Vault: unknown" itself, and the Audit page lists it under "Refused by Vault".
+
+## 2026-12-12 — Demo video re-recorded with the audit trail on; deck v20
+- **Why:** the old video's runs (#234–#236, incident #77) happened before the Vault audit log and the AWS, Audit and Alerts pages existed, so their "who signed it" could not be shown afterwards. Every run in the new video has its trail on the console.
+- **`demo/video/record.js`:** two short scenes added, each checked with `must` before it is filmed.
+  - After the release: the Audit page shows the "Signed" row of the release pipeline.
+  - After the AWS part: the AWS page shows the ALLOW and DENY of this take.
+- **Takes:**
+  - build: #239 stopped at quality-gate, #240 passed, MR !47 merged by reviewer1, #241 released 1.1; the Vault audit log has the CI login and signature of #241 (10:14:38 UTC).
+  - attack: `app-hotfix:1817` blocked in 0.3 s, incident #78 reported after 23 s, action after 55 s, resolved after 56 s; app answered 90/90.
+  - aws: `aws-demo.sh wake` (image sha256:86bc2a30… with 4 proofs), then the take: deploy ALLOW 10:26:26 UTC, fake image DENY 10:29:03 UTC, app still 1.1; then `aws-demo.sh sleep`.
+  - Joined: `tmp/video/securepipe-demo.mp4`, 346 s (5 min 46 s). The old takes are kept in `tmp/video/take-before-audit/`.
+- **Deck v20** (`tmp/deck/make_v20.py`, not in git):
+  - slide 4: member photos from the owner's folder, in place of the initials, same frames;
+  - slides 16–18 and the notes of 13, 14 and 17: numbers, times and console crops of the new run (`tmp/deck/v20-shots/`).
+  - Exported with PowerPoint: 28 slides. A scan for the old numbers (#234–#236, !45, #77, 1226, 5 min 22 s) finds none left.
+- **Console:** the Audit page now names the pipeline on "Verified" rows too.
+
+## 2026-12-12 — Demo video: sounds, focus frames, title cards with the logo; deck v21
+- **Why:** the owner asked for a silent demo with action sounds, something that shows where to look, and a branded opening and part changes. The recipe is written down in `demo/video/STYLE.md`.
+- **Exact timing:** `runner.py` logs every key and Enter, `stage.html` logs clicks, zooms, frames, cards, tags and fast-forward; `record.js` turns them into video seconds (`tmp/video/events-<take>.json`). The first try guessed events from the picture and failed: dark console pages looked like a terminal, zooms were missed.
+- **Focus:** every zoom ends with a yellow frame around the element and the rest of the page 55% darker; terminal line marks dim the rest too.
+- **Sounds** (`demo/video/sfx.py`, all synthesised, nothing to license):
+  - key: a low "thock" centred near 1.5 kHz; click: a double tick near 7 kHz, so the two no longer sound alike;
+  - zoom in and out, card sweep, a pop for frames, chime and low tones for the tags, a tape whir for fast-forward;
+  - intro beats follow the logo motion.
+  - Mix: −16.6 LUFS integrated, peak −1.7 dB (`ebur128`, `volumedetect`).
+- **Title cards** (`demo/video/cards.html`, `cards.js`): the intro draws the SecurePipe shield from `portal/securepipe-logo.svg`, then lights the six pipeline steps. Part cards show a large number, the title and a five-step progress bar; the end card counts up the results. Cards are filmed frame by frame and cross-faded over the recorded cards.
+- **Join:** one chapter per part (`chapters.js`) and `securepipe-demo-cover.png`. New commands: `record.sh finish <take>` (cards and sounds again) and `record.sh sound <take>`.
+- **Takes:**
+  - First build try: #245 failed with `runner_system_failure`, because the runner timed out pulling `python:3.11-slim` from Docker Hub. Hub answered again, so it was retried.
+  - Second try:
+    - build: #246 stopped at the gate, #247 passed, MR !50, #248 released 1.1;
+    - attack: `app-hotfix:2002` blocked in 0.3 s, incident #79 reported after 11 s, resolved after 48 s, app 88/88;
+    - aws: ALLOW and DENY, then `aws-demo.sh sleep` (exit 0).
+  - Video `tmp/video/securepipe-demo.mp4`: 343 s, 7 chapters.
+- **Fixed after the takes:** a card set just before filming started was logged a few ms before the first frame and dropped (part 5). `cards.js` now puts it at 0, and `record.js` keeps events up to 1 s before the first frame.
+- **Restore:** the first `restore.py` got HTTP 400 when creating the MR right after its push. The second try passed: MR !51, main pipeline #250, the app answers 1.0.
+- **Deck v21** (`tmp/deck/make_v21.py`, not in git): slides 13, 14, 16, 17 and 18 now use the numbers of this run, with new console crops (`tmp/deck/v21-shots/`). Exported with PowerPoint: 28 slides; no old number left.
+- **Typing sound fixed** (owner: it sounded like a machine gun). The runner types 28 characters a second and each one had a stroke. Keys are now grouped into bursts and played at a human pace: median 0.103 s between strokes, 9.7 keys a second; the build take went from 406 strokes to 138. The stroke is now a mechanical key (tick, case ringing near 1.5–4 kHz, thud, softer release 70–110 ms later). Mix: −17.4 LUFS.
+- **Typing: real recording; stalls cut** (owner: the synthetic keys sounded fake, and the screen stood still while typing `requirements.txt`). The runner stalled about 3 s in the middle of four typed lines (build 15.7 s, 72.8 s, 142.6 s; attack 8.2 s): cut out of the recorded takes (`take-before-unstall/` keeps the originals) and record.js now cuts such stalls while recording; build is 159.1 s, attack 90.6 s. Typing now uses the owner's recording ("Typing Sound Effect (no copyright)", YouTube OJhWtBBJw10, downloaded by the owner; no licence stated beyond the title; kept in `tmp/video/keysrc/`, not in git): each burst plays an unbroken stretch of it cut between keystrokes, Enter one of its loudest keystrokes. Eight short bursts typed in a hidden terminal are silent. All other sounds unchanged. Video 331.9 s, −16.9 LUFS, 7 chapters. Verify: `bash onprem/demo/video/record.sh sound build` prints `burst` and `enter` counts.
+- **Video: real click, terminal open/close sounds, smoother picture** (owner: titles shake, the terminal-console switch stutters, at 1:48 the picture stands still then jumps). The click is now the owner's recording ("Mouse Click Sound Effect", YouTube i0DON3AjhW4, downloaded by the owner, `tmp/video/keysrc/`, not in git). A terminal opening/closing has its own pop (which way is read from the filmed screen). New `smooth.py` (`record.sh smooth P`, also run after each recording): clean cross-fades at the 13 terminal/console switches and dissolves between fast-forward pictures (9 windows), length kept (pieces cut on the frame grid and by frame count; a first try lost 6.9 s in a long fast-forward and was redone). Card text: composited layers, the "SecurePipe" title scales in instead of animating letter-spacing. Takes before this step: `tmp/video/take-before-smooth/`. Video 331.9 s, −17.0 LUFS, 7 chapters.
+- **Video: popups, faster fast-forward, result sounds on time** (owner: two captions on top of each other, the dissolving fast-forward looked bad, terminal switches should pop up, the blocked/pass sound came late). Cause of the double captions: the fast-forward detector also took the red BLOCKED tag (same corner) for the amber sign and dissolved that stretch; dissolving is gone and the sign is found by its amber colour from each logged `ff`. `smooth.py` now pops terminal windows up/away (13 places) and plays each fast forward at 65 % of its length with a slow-down over the end; events are re-timed and get `ffend`. `sfx.py` plays pass/blocked when the overview badge turns green/red or the terminal output lands (build 40.9/83.9/113.3 s, attack 18.3/65.4/83.7 s). Takes: build 146.9 s, attack 89.0 s, aws 72.7 s; video 308.8 s, −17.0 LUFS, 7 chapters. Originals: `tmp/video/take-before-smooth/` (takes and events).
+- **Video: fixed in the recorder, re-recorded** (owner: titles too fast, terminal popup unwanted, the demo looked like 10–20 fps, a fast forward ran 8–10 s, "no more patching"). `smooth.py` is gone; everything happens while filming:
+  - the terminal polls its output every 16 ms (was 60 ms): distinct frames per second while typing went from a median of about 14 to about 20 (`mpdecimate`, build take). Chrome's screencast sends about 22 pictures a second, so 30 is not reached;
+  - a fast forward lasts at most 4.5 s and ends the moment the result is on screen (the console's latest pipeline is the awaited one and shows Passed/Failed, checked every 0.25 s); the still time after it is cut to about 1.5 s. Checked: Failed shows at 49.59 s and its sound plays at 49.6 s; Passed 101.59 / 101.7 s; released 128.78 / 128.8 s;
+  - the intro holds 7 s and each part card 5 s, motion 1.4 times slower; our card fades only after the filmed card has faded, so no text shows through;
+  - terminal switches: the stage's cross-fade plus the open/close sound, no popup. 60 fps was not used: the capture gives about 22–30 pictures a second.
+  - Takes: build #264 stopped at the gate, #265 passed, #266 released 1.1; attack and AWS passed; `restore.py` back to 1.0. Video 330 s, 7 chapters, −16.9 LUFS. Contact sheets of every card, fast forward, result and terminal switch: `tmp/video/shots/final/`.
+  - On the way: WSL restarted on its own four times (21:16, 22:26, 22:33, 22:52), each time under load; cause not found (the WSL log is lost at each restart, Windows logs not read). RHDH, Grafana and blackbox were stopped during the takes and started again. After one restart, Harbor's own proxy (`nginx`) kept the old address of `core`, which had restarted on a new one, so logins went to jobservice (401 "should start with Harbor-Secret"): `docker restart nginx` fixed it. Follow-up: `up.sh` should restart Harbor's proxy after core is healthy.
+- **Video: long still screens cut** (owner: many places stand still). Measured on every frame (480x270 grey, a change is 6+ pixels moving by more than 40 levels, so one typed character counts): build had stills of 10.5 s after RELEASED and 7.6 s after `curl`, attack 10.9 s and 8.1 s, AWS 7 s, all from the recorder waiting for real things. New `demo/video/tighten.py`, run by `record.sh` right after filming (and `record.sh tighten P`): every still longer than 2.4 s keeps its first 2.4 s, the rest is cut up to the next change or the edge of a card; events are shifted, so cards and sounds follow. Applied to the current takes (originals in `tmp/video/take-before-tighten/`): 32 s, 33 s and 17 s removed. Check over the whole video: the longest still outside the cards is 2.63 s (just before card 4), the rest at most 2.43 s. Video 249 s, 7 chapters, −16.9 LUFS.
+
+## 2026-12-13 - Demo video: recorder rewritten, re-recorded
+
+- **Why** (owner): the old recorder filmed a live Chrome, so machine load showed as stutter, fast forwards looked like
+  skipped pictures, and each fix broke something else.
+- **New** (`demo/video/`): `capture.js` does everything for real and notes it (terminal output with its times, console
+  screenshots); `film.js` + `film.html` draw every picture at 60 fps from those notes. Removed `record.js`, `stage.html`,
+  `cards.js`, `tighten.py`. Same story, captions, card design and sounds. `record.sh film P` redraws without the lab.
+- **Takes** on the lab: pipeline #269 stopped at the gate, #270 passed, #271 released 1.1; attack and response passed
+  (incident #82, app answered 48/48); AWS allowed the signed image and denied the unsigned one. AWS put to sleep after.
+  `restore.py` run to release 1.0 again.
+- **Fixed by hand once**: the build take's notes ended two console waits a few seconds after the result was first on
+  screen; `take.json` was trimmed to the first such picture (`capture.js` now does this itself). One caption added to the
+  AWS take's notes for the switch to the console.
+- **Not verified**: nobody has listened to the audio; `capture.js` changes made after the takes (result picture, AWS
+  caption) have not had a new recording.
+- **Verify**: `bash onprem/demo/video/record.sh film build && bash onprem/demo/video/record.sh join`;
+  output `onprem/tmp/video/securepipe-demo.mp4`.
+- **Checked on the final file** (212.4 s, 60 fps, 7 chapters, -17.0 LUFS, peak -1.1 dBFS): no still over 2.5 s
+  except the end card's hold (207.8-212.4 s). Pass/blocked sounds against the picture: the attack's BLOCKED output
+  changes the picture at 123.500 s, its sound at 123.485 s (one frame); the other nine checked on a before/after sheet.
+- **Owner review, then redrawn** (no new lab run): typing faster (about 28 characters a second, a long command in
+  about 2.2 s); each caption holds for reading at 15 characters a second + 0.8 s (Netflix's English limit is 20 for
+  adults, 17 for children; 15 is our own choice for non-native viewers who also watch the screen); a page opened by a
+  click (the log) holds at least 5 s; 0.8 s on a result before zooming. Waiting is still fast-forwarded; holds for
+  reading stay still on purpose (16 holds of 2.7-5.2 s). Video 244.5 s, 60 fps, 7 chapters, -16.9 LUFS, peak -1.0 dBFS.
+
+## 2026-12-13 - Slide deck v22: demo slides match the 13 December video and demo.sh
+
+- **What**: `onprem/tmp/deck22/make_v22.py` (not in git) builds `SecurePipe-C1NE10-Defense-v22.pptx` from v20 (worktree
+  great-mclean-077092, `onprem/tmp/deck/`). Slide 1 is byte-identical to v20 (slide, rels, notes, picture).
+- **Changed**: slide 2 cloud check 13 December; 3 agenda "Team" -> "Project" (section 6 is slides 19-22); 4 notes drop
+  "TO FILL"; 9 title "Three threats we block", notes say the live demo shows threats 2 and 3 only; 13 "GitLab run 271,
+  13 Dec 2026", notes 271 = 15/15 in 337 s, response 0.2 s / 16 s / 35 s; 14 plan follows `onprem/demo.sh` steps
+  (Push 3 min, Fix 10 min, Attack 2 min, Cloud 2 min, times from demo-script.md), backup video 4 min 04 s of 13 December;
+  15 notes: terminal + console, table is from demo-kyverno.sh 6 December; 16 pipeline #269 (new console shot);
+  17 pipeline #271 (new shot), MR 60, job times from GitLab rounded like the console: kaniko 24 s, syft 22 s,
+  trivy-image 36 s, sign 12 s, attest 17 s, verify 14 s, deploy 1 m 04 s; 18 incident #82, app-hotfix:0954, layer
+  520ee97ddf78, 01:54:50 / 01:55:06 / 01:55:25 / 01:55:26 UTC, 16 s / 35 s / 35 s; 23 notes add 13 December AWS run;
+  25 notes: repository is public (`gh repo view`); 28 adds slide 4 member photos.
+- **Sources**: GitLab API (pipelines 269/270/271, jobs, MR !60), console `/api/state` (incident #82),
+  `onprem/tmp/video/take-attack/take.json` (terminal output, kubectl 0.20 s), ffprobe of the backup video (244.5 s).
+- **Shots**: the console's "created ... ago" label was hidden before the two pipeline shots (it counts from the moment
+  of the shot, 8 h after the run); nothing else on the page was changed.
+- **Verify**: every slide rendered (`soffice --convert-to pdf`, `pdftoppm`) and looked at; nav links and notes on all
+  28 slides. Fonts for the preview: Gelasio (Georgia metrics) and Inconsolata (aliased for Consolas in
+  `~/.config/fontconfig/fonts.conf`) in `~/.local/share/fonts`; Calibri -> Carlito. Slide 18's monospace lines have the
+  same character counts as v20, so PowerPoint lays them out as in v20's PDF.
+- **Not verified**: the deck was not opened in PowerPoint; the QR code on slide 25 was not scanned.
+- **Fix (same day)**: slide 14 had 4 boxes with minute labels while `demo.sh` has 5 steps (steps 3 and 4 were merged).
+  Now 5 boxes, "Step 1" to "Step 5" (Push, Fix, Attack, Respond, Cloud), no times on the slide; the step times from
+  demo-script.md are in the notes. Slide 15 still showed the 6 December demo-kyverno.sh table (with a docker.io case
+  the demo does not run); its rows now are the demo's own results of 13 December: step 2 version 1.1 live 1/1 ready
+  (ALLOWED), step 3 "no matching signatures found" (DENIED), step 5 AWS "DENY: no valid signature, SBOM, provenance,
+  scan summary", ROLLBACK_SUCCESSFUL (DENIED). Notes give 10 min with step 2's wait covered, 14-17 min fully live.
+  Slides 14 and 15 rendered and looked at; slide 1 still identical to v20.
+- **Live demo section checked against the 13 December video** (take-*/take.json, result.json, cards.html): slide 14
+  boxes now carry the video's part names (Vulnerable push, Fix and release, Attack, Response, AWS); slides 16-18 are
+  labelled STEP 1, STEP 2, STEPS 3 AND 4; slide 18 adds what parts 3 and 4 show: blocked in 0.2 s, the app answered
+  48 of 48 checks (runner.py probe, once a second), the attacker's retry refused (401). New slide 19 = step 5 / part
+  AWS (no backup slide existed): terminal lines from take-aws (deploy ALLOW, fake DENY, never started). Deck is now 29
+  slides: page numbers, Next/Previous of 18-20 and the slide 26 photo credit updated; agenda links unchanged
+  (they point at slides, not numbers). All links, numbers and notes checked by script; slides rendered and looked at.
+- **Seen, not explained**: the console's AWS page lists `DENY` for the signed digest sha256:4274a13e2658 at
+  2026-12-13T02:02:50Z, during the wake before the video take ("ECS rolled the deployment back", aws-wake.log). The
+  take's own deploy got ALLOW. Not on any slide.
+
+## 2026-12-14 - Explanation document (Word), plain Vietnamese
+
+- **What**: `onprem/tmp/giai-thich/SecurePipe-giai-thich.docx` (+ PDF), 55 A4 pages, written for non-technical readers:
+  what each component does, how it checks, where its data comes from, whether that data can be stale and how it is
+  updated; seven layers of control; the demo step by step (command typed, what the screen shows, what it means, why it
+  is done that way) with 22 frames from the 13 December video; 100 skeptical non-technical questions with full
+  answers; 18 limits stated plainly; glossary (plain word -> technical term), the 15 jobs of pipeline 271, sources.
+- **Sources of the facts**: job traces of pipelines 269/270/271 (`onprem/tmp/giai-thich/logs/`), Trivy DB metadata in
+  the runner cache (UpdatedAt 2026-12-12T07:06:32Z, scan ~18.5 h later), GitLab project/member settings, Vault audit
+  log, Kyverno policy, video frames.
+- **Build**: `onprem/tmp/giai-thich/run.sh` (python-docx; builds twice so the table of contents gets page numbers read
+  from the LibreOffice PDF by `find_pages.py`). Not committed (`onprem/tmp/`).
+- **Verify**: every page of the PDF rendered and looked at; 100 questions counted by script; TOC page numbers stable
+  between two builds.
+- **Not verified**: the file was not opened in Microsoft Word (only LibreOffice); the transit key's `exportable` flag
+  was not read, so the document only says the key is used inside Vault, not copied out.
+
+## 2026-12-14 - Short summary (Word), 5 pages
+
+- **What**: `onprem/tmp/giai-thich/SecurePipe-tom-tat.docx` (+ PDF), 5 A4 pages, plain Vietnamese: the system in three
+  sentences, the diagram, one table of what each component does and where its data comes from, how stale the data can
+  be, five control rules, the five demo steps (what is typed, what the screen shows, what it proves) with the five end
+  numbers, eight common questions, six known weak points. Same facts as the full document.
+- **Build**: `SHORT=1 python3 build.py <lib> SecurePipe-tom-tat.docx` from `content_short.py`. Not committed (`onprem/tmp/`).
+- **Verify**: all 5 PDF pages rendered (LibreOffice) and looked at. Not opened in Microsoft Word.
+
+## 2026-12-14 - Spoken script for the defense (deck v22 + demo video)
+
+- **What**: `onprem/tmp/giai-thich/SecurePipe-script-bao-ve.docx` (+ PDF), 11 pages, Vietnamese, spoken style.
+  Order: The (slides 2-7), Phuc (8-12), Hieu (13, then jump to 20-25) about 10 minutes together; then Mlo: slide 14,
+  the 4:04 demo video, slide 15, slide 26. Every slide has its words, a target time and a transition sentence; the
+  demo part has one block per video segment (time code, what is on screen, what to say). Slides 16-19 stay as backup.
+- **Sources**: slide text and notes of `onprem/tmp/deck22/SecurePipe-C1NE10-Defense-v22.pptx`; video segment times from
+  `onprem/tmp/video/cards-*.json` and `events-*.json` (offsets 0 / 110.48 / 180.33 s) and the video contact sheets.
+- **Check**: spoken length counted by script (about 500-570 syllables per presenter, 2.5-3 min of speech plus clicks);
+  all 11 PDF pages rendered and looked at. Not rehearsed aloud; not opened in Microsoft Word.
+- **Build**: `SCRIPT=1 python3 build.py <lib> SecurePipe-script-bao-ve.docx` from `content_script.py`. Not committed.
+- **Rewrite (same day)**: the user rejected the first script as machine-written ("cài cửa hậu", the demo announced
+  four times). Root causes: metaphors from the non-technical explanation document reused in a talk to an IT council,
+  English notes translated line by line, template moves (rhetorical-question transitions, stated takeaways, one-two-three
+  on every slide, dashes, bold). Rewritten with the words on the slides (pipeline, image, digest, SBOM, CVE), short
+  sentences, plain transitions; Mlo's demo is mentioned once, in Hieu's handover. Checked against the Humanizer rules
+  (github.com/blader/humanizer, SKILL.md) and by a script that greps the Vietnamese tells. 10 pages, rendered and
+  looked at. Speech length: The 2.0, Phuc 2.5, Hieu 2.4 min plus clicks; not rehearsed aloud.
+- **Split changed (same day)**: The 2-7, Phuc 8-13, Hieu 14-25 in deck order (14-19 summarised in one or two
+  sentences each; slide 14 says once that Mlo does the live demo at the end), then Mlo: one opening line, the video,
+  slide 26. Speech length The 2.0, Phuc 2.9, Hieu 3.4 min (about 10 min with clicks). 11 pages rendered and looked at.
+- **Deck v23 and script fixes (same day)**: `onprem/tmp/deck22/make_v23.py` makes v23 from v22: slide 21 loses the box
+  "5 planted flaws reviewed until 15 Jan 2027" (the table grows into the space) and the matching line of its notes;
+  the other 28 slides are byte-identical (XML compared). Script: "image xấu" (a calque of "bad image") replaced, and
+  no weakness is spoken outside slide 25 (dropped: the slide 6 disclaimer, the slide 10 VLAN caveat, the +2.3 s on
+  slide 13, "not a burndown" on 20, the planted flaws on 21, the G4 nuance on 24). Slide 21 and all script pages
+  rendered and looked at. Not committed (`onprem/tmp/`).
+- **Even split (same day)**: 8 slides each: The 2-9, Phuc 10-17 (includes slide 14, which says Mlo does the live
+  demo at the end), Hieu 18-25. Speech The 2.7, Phuc 2.8, Hieu 2.2 min. Handover lines moved to slides 9 and 17.
+- **README refresh (2026-12-14)**: branch `docs/readme-refresh` from `origin/main`, PR zahardlazy/securepipe-demo#29.
+  New README.md (banner light/dark, badges, Mermaid flow, pipeline, secrets, VLANs, run steps, proof, docs, team) and
+  SVG logo/banners in `onprem/docs/assets/`. Facts only from files on `main`; all relative links checked to exist.
+  Verify: open the branch on GitHub in light and dark mode (checked with Playwright screenshots).
+- **Phuc script cut (2026-12-14)**: Phuc measured 6 min reading slides 10-17 (559 words, about 1.56 words/s, not the
+  3.3 assumed). Slides 10-17 rewritten shorter, same facts as the slides: 331 words, about 3.5 min at his pace, no slide
+  over about 35 s. The and Hieu parts unchanged. Rebuilt SecurePipe-script-bao-ve.docx/.pdf (10 pages).
+- **Slide 10 wording (2026-12-15)**: Phuc's line "Lab chạy trên một máy" removed; slide 10 shows 3 VLANs behind pfSense,
+  ops on the main host and a Machine 2 worker in VLAN 200. New line: VLAN production has a K3s worker on the second machine.
+
+## 2026-12-15 - Lab brought back in line with slide 10 (VLANs, pfSense, machine 2)
+- **Why**: the 13/12 video was recorded with `securepipe-vlan` stopped (journal: stopped 2026-12-11 13:10, not started
+  again) and machine 2 off, while slide 10 shows three VLANs behind pfSense and a machine-2 worker.
+- **Done** (owner approved root): `systemctl start securepipe-vlan` (pfSense already running). Real machine 2 is gone, so
+  its stale NotReady node `sp-node-m2` was deleted and the rehearsal container joined under the same name:
+  `docker network create --subnet 172.30.0.0/24 sp-lan-sim`; `sp-m2sim` (ubuntu:24.04, privileged, 172.30.0.2,
+  volume `sp-m2sim-data-1215`); `multihost/add-node.sh docker sp-m2sim 172.30.0.2`.
+- **Fix**: `multihost/node.sh` read `SSH_CLIENT` under `set -u`; through `docker exec` it is unset and the join stopped
+  ("SSH_CLIENT: unbound variable"). Now `${SSH_CLIENT:-}`.
+- **Verified**: `tests/test_vlan_services.sh` (root) 26 PASS; `tests/test_pfsense_vm.sh` (root) 9 PASS; add-node: Ready
+  in 34 s, Harbor OPEN, Vault/GitLab/SonarQube/machine-1 BLOCKED, MTU 1370 OK; `verify-node.sh` 5 PASS / 0 FAIL.
+- **Not done yet**: AWS session expired (`aws login --profile securepipe` needed for the video's AWS part).
+
+## 2026-12-15 - Demo video re-recorded on the slide-10 system
+- **Why**: the 13/12 video ran without VLANs and machine 2, and showed demo helpers (`demo.sh`, `incident.py`,
+  `fake`) on screen. Re-recorded with real tools only, each actor at its real place in the network.
+- **Recorder changes** (`onprem/demo/video`): dev1 shell runs inside netns `sp-dev` (VLAN 10, through pfSense) via
+  an rc file (wsl.exe mangles quoted args; the shell answers its cursor query); `nc` shows only GitLab is reachable;
+  the edit is done off screen and shown with `git diff -U0`; reviewer1 approves and merges in GitLab web (session
+  saved by `login.sh` -> `~/secrets/browser`, the owner signs in by hand); the attacker is root on `sp-m2sim`
+  (node `sp-node-m2`, VLAN 200) and pushes with `skopeo` (containerd's monolithic PUT loses its body through Harbor:
+  "ContentLength=16 with Body length 0"), then `kubectl set image`; on-call uses `curl` on the Harbor API,
+  `scripts/rotate-credentials.py --all` and closes the incident in GitLab web; AWS part uses `scripts/promote-aws.sh`
+  then plain `docker`/`aws` commands (ECR credential helper so no account ID is printed). "RELEASED" waits until the
+  console's Live step is Healthy. film.js writes `caps-P.json` (caption/tag/window timings for the spoken script).
+- **Moved**: `onprem/demo/incident.py` -> `onprem/scripts/incident.py`; `demo.py` and `docs/demo-script.md` follow.
+- **Result**: `onprem/tmp/video/securepipe-demo.mp4`, 4:55, 1920x1080, 60 fps. Pipelines #298 (blocked, 4 critical
+  CVEs in django 1.11.0), #299 (passed), MR !71 merged by reviewer1, #300 released 1.1; Kyverno denied in 0.4 s;
+  incident #88 reported after 7 s, resolved after 33 s; app answered 45/45 during the attack; AWS: ALLOW for the
+  signed image, DENY for the unsigned one (task definition revision 47, removed after the take).
+- **Verify**: `cd onprem/demo/video && bash record.sh build|attack|aws` (lab + AWS awake), `bash record.sh join`;
+  take.json scanned for the account ID, `sp-demo-`, `SEEDED`, demo helper names: none found. Contact sheets of all
+  three parts checked. AWS put back to sleep; `restore.py` releases 1.0 again.
+- **Spoken script**: Mlo's part in `onprem/tmp/giai-thich/content_script.py` rewritten against `caps-*.json`, one
+  block per caption window, no pause; rebuilt SecurePipe-script-bao-ve.docx/.pdf (not committed, `onprem/tmp/`).
+- **Back to 1.0**: `restore.py` -> MR !72 merged; main pipeline #302 failed once at semgrep with
+  `runner_system_failure` (not a finding); job retried, #302 passed, app answers 1.0 on :18080.
+
+## 2026-12-15 - Demo video in Vietnamese, app renamed user-api, longer holds
+- **App name**: the released app called itself `securepipe-demo`, as if SecurePipe released itself. In the lab GitLab
+  repo (not GitHub `main`) MR !73 renamed it: `app/app.py` answers `{"app":"user-api",...}`; pipeline #304 deployed
+  it. Repo path and the K8s namespace/deployment keep their names (Vault JWT, Kyverno, CI and the console use them).
+- **Captions, cards, tags, window titles, chapters**: Vietnamese (`capture.js`, `film.html`, `cards.html`,
+  `film.js`, `chapters.js`); slide terms (pipeline, image, digest, SBOM...) unchanged. On-call's GitLab note too.
+- **Timing** (`film.js`, STYLE.md): caption reading time 1.2 s + 11 characters/s, at most 5 s; what matters stands
+  still 5 s, never more (zoom on its frame, framed terminal line, result tag, the log page); holds starting together
+  overlap. Fast forward stays at most 5 s on screen.
+- **Zooms added**: the quality-gate log (red lines), the incident timeline (open and resolved), the rotate output.
+- **Fixed**: a console wait whose pictures never change set pictures after its end, so the next page appeared after
+  its zoom had started (AWS page). End card tiles with long values ("1 phút 17 giây", "Bị chặn") on one line.
+- **Result**: `securepipe-demo.mp4` 5:19, 60 fps. #305 blocked, #306 passed, MR !74 merged by reviewer1, #307
+  released user-api 1.1; Kyverno denied in 0.4 s; incident #89 reported after 58 s, resolved after 1 min 17 s; app
+  answered 86/86; AWS ALLOW signed / DENY unsigned. Scans: no account ID, no demo helpers, no English captions.
+- **Back to 1.0**: `restore.py` -> MR !75, #309, app answers user-api 1.0. AWS asleep.
+- **Spoken script** (not committed): Phuc speaks slides 10-19 in one go (all demo slides), Hieu 20-25; handovers
+  are plain "Tiếp theo, ..." lines; Mlo says one short line per part card while the video runs.
+
+## 2026-12-15 - Demo video: AWS part with plain commands, closing line in English
+- `scripts/promote-aws.sh` removed: it hid the release to AWS behind one demo script. On-call now types, on screen:
+  `kubectl` (digest running on-prem) -> `cosign verify` on ECR (signature, SBOM, provenance, scan summary all verify
+  against `k8s/cosign.pub`) -> `aws ecs register-task-definition` with that digest -> `aws ecs update-service` ->
+  `aws ecs wait services-stable` + the admission hook log (ALLOW) -> `curl` the load balancer (user-api 1.1).
+- The copy to ECR (cosign copy + OCI referrers) happens before the take: new `aws-demo.sh copy` (push_image only).
+- End card title back to English ("Vulnerable code cannot pass the gate. / Unsigned images cannot run."); the rest
+  stays Vietnamese.
+- Only part 5 re-recorded (parts 1-4 unchanged); before it, the #307 deploy job was retried so the lab ran 1.1 again.
+  AWS: revision 54 ALLOW, mallory's revision 55 DENY, 1.1 still served. Video 5:43. AWS asleep; lab back to 1.0 by retrying the #309 deploy job (main already held 1.0, so restore.py stops at its first check).
+- Check: `bash onprem/demo/video/record.sh aws` must print `ok` for every step, then `record.sh join`.
+
+## 2026-12-15 - Console walkthrough for the defence
+
+- **What**: a 6-page plain-Vietnamese guide (`onprem/tmp/giai-thich/SecurePipe-Mlo-console.{docx,pdf}`, not committed)
+  that replays the video's five parts on the read-only console (http://127.0.0.1:18095): #305 stopped at quality-gate
+  (4 critical django 1.11.0 CVEs), #307 passed 15 jobs by reviewer1, image 4547f1b6-2067 / b79401665c71 signed with
+  SBOM + provenance and 0 Critical, Audit rows "Signed key cosign" for #307, incident #89 (reported after 58 s,
+  resolved after 1m 17s), AWS page ALLOW b79401665c71 and DENY 65618e684e34. Screenshots taken from the live console.
+- **Checked**: "Root token used" rows on Audit come from `portal/lab_actions.py::_robot_config` (reads kv/data/ci/harbor
+  with the root token to stage the attacker's stolen robot login) and other lab helpers; the 13/12 DENY of
+  4274a13e2658 is the one already listed as "seen, not explained".
+- **Verify**: `bash onprem/console/start.sh status` prints `running pid ...`; open the routes named above.
+
+## 2026-12-15 - Manual run of the demo video, and the rotation timer found off
+
+- **What**: a plain-Vietnamese runbook (`onprem/tmp/giai-thich/SecurePipe-Mlo-lam-tay.{pdf,md}`, not committed) that
+  replays the five video parts by hand with the exact commands of `demo/video/runner.py` and the clicks of
+  `capture.js`: four terminals (dev1 in netns `sp-dev` via `wsl -u root -- ip netns exec sp-dev runuser -l starfall`;
+  machine 2 = `docker exec -it sp-m2sim bash` with the robot login read from Vault into env; on-call in `onprem/`;
+  mallory with the AWS env), the preparation runner.py does off screen (alpine image, app.tar and kubeconfig into
+  sp-m2sim, ECR credential helper, task.json, `aws-demo.sh wake` then `copy` after part 2) and the clean-up.
+- **Checked**: from `sp-dev` only gitlab.lab.local:443 answers and `git clone` with dev1's PAT works; the kubeconfig
+  rewrite gives `server: https://192.168.20.100:6443` + `tls-server-name: kubernetes`; the robot login reads from
+  `kv/data/ci/harbor` without printing. AWS was not woken.
+- **Found**: `securepipe-rotate.timer` (CI Harbor secret every 7.5 min) is disabled and inactive since
+  2026-12-11 13:10; its last run was 13:04 that day. No RUNLOG entry says why. The video's rotation was the on-call
+  `rotate-credentials.py --all`. The briefings now say the timer exists but is off.
+- **Also seen**: `securepipe-link.service` and `securepipe-lab.service` show failed from boot (00:18), yet
+  `sp-node-m2` is Ready (192.168.20.104).

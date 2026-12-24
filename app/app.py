@@ -1,14 +1,14 @@
 """
 SecurePipe Demo App - minimal Flask app with INTENTIONAL security issues.
-All secrets here are AWS PUBLIC example keys (safe, non-functional).
+No key or password is stored in this code.
 """
 from flask import Flask, request
 
 app = Flask(__name__)
 
-# [SEEDED #1] Hardcoded fake secret (CICD-SEC-6) - target for Gitleaks/TruffleHog
-AWS_ACCESS_KEY_ID = "AKIAABCDEFGHIJKLMNOP"
-AWS_SECRET_ACCESS_KEY = "Yx9wKq2LmT5vBnZ8Rc4sE7uF1hJ3pGdA6oVbN0Ce"
+# Credentials are never written in the code. If the app needs AWS access, it
+# takes it from the environment or from the role of the machine it runs on.
+#
 
 
 @app.route("/")

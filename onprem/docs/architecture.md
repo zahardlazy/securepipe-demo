@@ -156,7 +156,8 @@ tất cả tự lên lại. Cài lại sau khi sửa script (root): `onprem/syst
 - 5 mục trong `docs/accepted-findings.json` là lỗi cài sẵn để demo, được chấp nhận tiếp tới 2027-01-15.
 - Provenance tự tạo, chưa đạt quá SLSA L1.
 - AWS fallback: hạ tầng dựng bằng Terraform từ máy này; GitHub Actions (OIDC) chỉ redeploy digest đã ghim.
-- `kyverno-reports-controller` nâng limit 768Mi bằng lệnh trực tiếp, chưa nằm trong helm values.
+- AWS: bước kiểm chữ ký (Lambda gắn vào dịch vụ ECS) chỉ bảo vệ dịch vụ này; người có quyền quản trị tài khoản AWS gỡ được nó.
+- AWS: workflow GitHub vẫn báo xanh khi ECS từ chối image và quay về bản cũ; `aws-demo.sh` tự kiểm tra trạng thái cuối, workflow thì không.
 
 ## 7. Chi phí theo hạng mục demo
 
@@ -173,12 +174,21 @@ tất cả tự lên lại. Cài lại sau khi sửa script (root): `onprem/syst
 
 ## 8. AWS: bật khi cần
 
-```bash
-wsl.exe -d Ubuntu-24.04 -u starfall -- /home/starfall/.local/bin/aws login --profile securepipe
-```
+Không cần đăng nhập: `aws-demo.sh` dùng khóa riêng `securepipe-key` trong `~/.aws/credentials` (user IAM `securepipe-lab-operator`, tạo bởi `onprem/aws/operator`). Quyền của user này: chỉ các dịch vụ của lab ở vùng ap-southeast-2 (ECS, ECR, ELB, Lambda, Logs, KMS, Secrets Manager, phần mạng EC2, không tạo được máy EC2) và chỉ các role IAM tên `securepipe-lab-*`. Tạo lại hoặc đổi khóa: `onprem/aws/operator/make-key.sh` (cần một phiên `aws login --profile securepipe` đúng lần đó). Không có khóa thì script tự dùng phiên `aws login` như cũ.
+
 ```bash
 wsl.exe -d Ubuntu-24.04 -u starfall -- bash /home/starfall/securepipe-demo/onprem/scripts/aws-demo.sh up
 ```
+
+`up` chờ một người duyệt môi trường `production` trên GitHub (trang Actions). Sau đó:
+
+| Lệnh | Việc |
+|---|---|
+| `deploy` | đưa đúng image đang chạy on-prem lên AWS, kèm 4 bằng chứng |
+| `fake` | thử triển khai một image không ký; ECS phải từ chối và quay về bản cũ |
+| `hook` | cài hoặc cập nhật bước kiểm chữ ký |
+
+Bước kiểm nằm ở `onprem/aws/admission`: trước khi khởi động bản mới, ECS gọi một hàm Lambda (stage `PRE_SCALE_UP`), hàm này kiểm chữ ký, SBOM, provenance và tóm tắt quét bằng đúng public key mà Kyverno dùng. Lỗi bất kỳ cũng là từ chối.
 
 Xong demo thì đổi `up` thành `sleep`; xóa hẳn: `destroy`; xem trạng thái và credit: `status`.
 ALB chỉ mở cho IP public của máy lúc chạy `up`. Tài khoản gói FREE, hết hạn 2027-06-04.

@@ -1,0 +1,774 @@
+# Operations and security checks as Self-service templates. Each step calls
+# onprem/portal/lab_actions.py through the portal proxy (/api/proxy/securepipe-join/api/demo/...).
+apiVersion: scaffolder.backstage.io/v1beta3
+kind: Template
+metadata:
+  name: run-pipeline
+  title: Run CI/CD pipeline
+  description: 'Run the securepipe-demo pipeline on main: scan, build, SBOM, sign with the Vault key, verify, deploy. Each job is shown as a step.'
+  tags:
+  - gitlab
+  - cosign
+  - vault
+spec:
+  owner: group:default/securepipe
+  type: pipeline
+  parameters: []
+  steps:
+  - id: pipe
+    name: Start pipeline on main
+    action: http:backstage:request
+    input:
+      method: POST
+      path: /proxy/securepipe-join/api/demo/pipeline
+      headers:
+        X-SecurePipe: '1'
+      timeout: 60000
+  - id: j1
+    name: commit-signature · Commit signature check
+    action: http:backstage:request
+    input:
+      method: GET
+      path: /proxy/securepipe-join/api/demo/pipeline/${{ steps.pipe.output.body.pipeline }}/job/commit-signature
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  - id: j2
+    name: 'gitleaks · Gitleaks: secret scan'
+    action: http:backstage:request
+    input:
+      method: GET
+      path: /proxy/securepipe-join/api/demo/pipeline/${{ steps.pipe.output.body.pipeline }}/job/gitleaks
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  - id: j3
+    name: 'semgrep · Semgrep: SAST'
+    action: http:backstage:request
+    input:
+      method: GET
+      path: /proxy/securepipe-join/api/demo/pipeline/${{ steps.pipe.output.body.pipeline }}/job/semgrep
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  - id: j4
+    name: 'trivy-fs · Trivy: vulnerable libraries'
+    action: http:backstage:request
+    input:
+      method: GET
+      path: /proxy/securepipe-join/api/demo/pipeline/${{ steps.pipe.output.body.pipeline }}/job/trivy-fs
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  - id: j5
+    name: sonarqube · SonarQube
+    action: http:backstage:request
+    input:
+      method: GET
+      path: /proxy/securepipe-join/api/demo/pipeline/${{ steps.pipe.output.body.pipeline }}/job/sonarqube
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  - id: j6
+    name: quality-gate · Quality gate
+    action: http:backstage:request
+    input:
+      method: GET
+      path: /proxy/securepipe-join/api/demo/pipeline/${{ steps.pipe.output.body.pipeline }}/job/quality-gate
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  - id: j7
+    name: defectdojo-upload · Upload findings to DefectDojo
+    action: http:backstage:request
+    input:
+      method: GET
+      path: /proxy/securepipe-join/api/demo/pipeline/${{ steps.pipe.output.body.pipeline }}/job/defectdojo-upload
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  - id: j8
+    name: kaniko-build · Build image, push to Harbor
+    action: http:backstage:request
+    input:
+      method: GET
+      path: /proxy/securepipe-join/api/demo/pipeline/${{ steps.pipe.output.body.pipeline }}/job/kaniko-build
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  - id: j9
+    name: sbom-syft · Generate CycloneDX SBOM
+    action: http:backstage:request
+    input:
+      method: GET
+      path: /proxy/securepipe-join/api/demo/pipeline/${{ steps.pipe.output.body.pipeline }}/job/sbom-syft
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  - id: j10
+    name: trivy-image · Scan image
+    action: http:backstage:request
+    input:
+      method: GET
+      path: /proxy/securepipe-join/api/demo/pipeline/${{ steps.pipe.output.body.pipeline }}/job/trivy-image
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  - id: j11
+    name: cosign-sign · Sign image with the Vault key
+    action: http:backstage:request
+    input:
+      method: GET
+      path: /proxy/securepipe-join/api/demo/pipeline/${{ steps.pipe.output.body.pipeline }}/job/cosign-sign
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  - id: j12
+    name: cosign-attest · Attach SBOM, provenance, scan result
+    action: http:backstage:request
+    input:
+      method: GET
+      path: /proxy/securepipe-join/api/demo/pipeline/${{ steps.pipe.output.body.pipeline }}/job/cosign-attest
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  - id: j13
+    name: cosign-verify · Verify signature and attestations
+    action: http:backstage:request
+    input:
+      method: GET
+      path: /proxy/securepipe-join/api/demo/pipeline/${{ steps.pipe.output.body.pipeline }}/job/cosign-verify
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  - id: j14
+    name: deploy-securepipe · Deploy to K3s
+    action: http:backstage:request
+    input:
+      method: GET
+      path: /proxy/securepipe-join/api/demo/pipeline/${{ steps.pipe.output.body.pipeline }}/job/deploy-securepipe
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  - id: j15
+    name: vault-jwt-proof · Short-lived Vault token check
+    action: http:backstage:request
+    input:
+      method: GET
+      path: /proxy/securepipe-join/api/demo/pipeline/${{ steps.pipe.output.body.pipeline }}/job/vault-jwt-proof
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  - id: sum
+    name: Summary
+    action: http:backstage:request
+    input:
+      method: GET
+      path: /proxy/securepipe-join/api/demo/pipeline/${{ steps.pipe.output.body.pipeline }}/summary
+      headers:
+        X-SecurePipe: '1'
+      timeout: 120000
+  output:
+    text:
+    - title: Result
+      content: 'Pipeline #${{ steps.pipe.output.body.pipeline }}
+
+
+        ${{ steps.sum.output.body.markdown }}'
+    - title: Job logs
+      content: '${{ steps.j1.output.body.markdown }}
+
+
+        ```
+
+        ${{ steps.j1.output.body.key_lines | join(''\n'') }}
+
+        ```
+
+
+        ${{ steps.j2.output.body.markdown }}
+
+
+        ```
+
+        ${{ steps.j2.output.body.key_lines | join(''\n'') }}
+
+        ```
+
+
+        ${{ steps.j3.output.body.markdown }}
+
+
+        ```
+
+        ${{ steps.j3.output.body.key_lines | join(''\n'') }}
+
+        ```
+
+
+        ${{ steps.j4.output.body.markdown }}
+
+
+        ```
+
+        ${{ steps.j4.output.body.key_lines | join(''\n'') }}
+
+        ```
+
+
+        ${{ steps.j5.output.body.markdown }}
+
+
+        ```
+
+        ${{ steps.j5.output.body.key_lines | join(''\n'') }}
+
+        ```
+
+
+        ${{ steps.j6.output.body.markdown }}
+
+
+        ```
+
+        ${{ steps.j6.output.body.key_lines | join(''\n'') }}
+
+        ```
+
+
+        ${{ steps.j7.output.body.markdown }}
+
+
+        ```
+
+        ${{ steps.j7.output.body.key_lines | join(''\n'') }}
+
+        ```
+
+
+        ${{ steps.j8.output.body.markdown }}
+
+
+        ```
+
+        ${{ steps.j8.output.body.key_lines | join(''\n'') }}
+
+        ```
+
+
+        ${{ steps.j9.output.body.markdown }}
+
+
+        ```
+
+        ${{ steps.j9.output.body.key_lines | join(''\n'') }}
+
+        ```
+
+
+        ${{ steps.j10.output.body.markdown }}
+
+
+        ```
+
+        ${{ steps.j10.output.body.key_lines | join(''\n'') }}
+
+        ```
+
+
+        ${{ steps.j11.output.body.markdown }}
+
+
+        ```
+
+        ${{ steps.j11.output.body.key_lines | join(''\n'') }}
+
+        ```
+
+
+        ${{ steps.j12.output.body.markdown }}
+
+
+        ```
+
+        ${{ steps.j12.output.body.key_lines | join(''\n'') }}
+
+        ```
+
+
+        ${{ steps.j13.output.body.markdown }}
+
+
+        ```
+
+        ${{ steps.j13.output.body.key_lines | join(''\n'') }}
+
+        ```
+
+
+        ${{ steps.j14.output.body.markdown }}
+
+
+        ```
+
+        ${{ steps.j14.output.body.key_lines | join(''\n'') }}
+
+        ```
+
+
+        ${{ steps.j15.output.body.markdown }}
+
+
+        ```
+
+        ${{ steps.j15.output.body.key_lines | join(''\n'') }}
+
+        ```'
+    links:
+    - title: Open pipeline in GitLab
+      url: ${{ steps.pipe.output.body.web_url }}
+---
+apiVersion: scaffolder.backstage.io/v1beta3
+kind: Template
+metadata:
+  name: deploy-image
+  title: Deploy image to K3s
+  description: Create a pod from any image in namespace securepipe-app. Kyverno checks its signature and attestations against the Vault key and admits or rejects it. The test pod is deleted right after.
+  tags:
+  - kyverno
+  - k3s
+spec:
+  owner: group:default/securepipe
+  type: deployment
+  parameters:
+  - title: Image
+    properties:
+      image:
+        title: Image
+        type: string
+        default: ''
+        description: 'Leave empty for the image running on K3s. Examples: harbor.lab.local/securepipe/task3-unsigned:test, nginx:1.27, harbor.lab.local/securepipe/app:<tag>'
+  steps:
+  - id: dep
+    name: Submit pod to K3s (Kyverno admission)
+    action: http:backstage:request
+    input:
+      method: POST
+      path: /proxy/securepipe-join/api/demo/deploy-image
+      headers:
+        X-SecurePipe: '1'
+        content-type: application/json
+      timeout: 180000
+      body:
+        image: ${{ parameters.image }}
+  output:
+    text:
+    - title: Result
+      content: ${{ steps.dep.output.body.markdown }}
+    links:
+    - title: Application pods
+      url: /catalog/default/component/securepipe-demo/kubernetes
+---
+apiVersion: scaffolder.backstage.io/v1beta3
+kind: Template
+metadata:
+  name: verify-image
+  title: Verify image
+  description: Use cosign and the Vault public key to check the signature, SBOM, provenance and scan result bound to the image digest, plus what Harbor stores for that digest.
+  tags:
+  - cosign
+  - harbor
+  - sbom
+spec:
+  owner: group:default/securepipe
+  type: supply-chain
+  parameters:
+  - title: Image
+    properties:
+      image:
+        title: Image
+        type: string
+        default: ''
+        description: 'Leave empty for the image running on K3s. Examples: harbor.lab.local/securepipe/task3-unsigned:test, nginx:1.27, harbor.lab.local/securepipe/app:<tag>'
+  steps:
+  - id: v
+    name: cosign verify / verify-attestation
+    action: http:backstage:request
+    input:
+      method: POST
+      path: /proxy/securepipe-join/api/demo/verify-image
+      headers:
+        X-SecurePipe: '1'
+        content-type: application/json
+      timeout: 300000
+      body:
+        image: ${{ parameters.image }}
+  output:
+    text:
+    - title: Result
+      content: ${{ steps.v.output.body.markdown }}
+---
+apiVersion: scaffolder.backstage.io/v1beta3
+kind: Template
+metadata:
+  name: security-overview
+  title: Security overview
+  description: Signing key and CI permissions in Vault, vulnerabilities in DefectDojo, Kyverno policies in force.
+  tags:
+  - vault
+  - defectdojo
+  - kyverno
+spec:
+  owner: group:default/securepipe
+  type: report
+  parameters: []
+  steps:
+  - id: o
+    name: Read Vault, DefectDojo, Kyverno
+    action: http:backstage:request
+    input:
+      method: GET
+      path: /proxy/securepipe-join/api/demo/overview
+      headers:
+        X-SecurePipe: '1'
+      timeout: 120000
+  output:
+    text:
+    - title: Result
+      content: ${{ steps.o.output.body.markdown }}
+---
+apiVersion: scaffolder.backstage.io/v1beta3
+kind: Template
+metadata:
+  name: admission-policy-test
+  title: Admission policy test
+  description: 'Regression suite for Kyverno and Harbor: 6 kinds of image are submitted to the real cluster; records which are admitted, which are rejected, and why.'
+  tags:
+  - kyverno
+  - harbor
+spec:
+  owner: group:default/securepipe
+  type: security-test
+  parameters: []
+  steps:
+  - id: start
+    name: Start test suite
+    action: http:backstage:request
+    input:
+      method: POST
+      path: /proxy/securepipe-join/api/demo/start/kyverno
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  - id: c1
+    name: Signed image from the pipeline
+    action: http:backstage:request
+    input:
+      method: GET
+      path: /proxy/securepipe-join/api/demo/wait/${{ steps.start.output.body.job }}?case=1
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  - id: c2
+    name: Unsigned image pushed by hand to Harbor
+    action: http:backstage:request
+    input:
+      method: GET
+      path: /proxy/securepipe-join/api/demo/wait/${{ steps.start.output.body.job }}?case=2
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  - id: c3
+    name: CI tag repointed to another digest
+    action: http:backstage:request
+    input:
+      method: GET
+      path: /proxy/securepipe-join/api/demo/wait/${{ steps.start.output.body.job }}?case=3
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  - id: c4
+    name: Image from docker.io
+    action: http:backstage:request
+    input:
+      method: GET
+      path: /proxy/securepipe-join/api/demo/wait/${{ steps.start.output.body.job }}?case=4
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  - id: c5
+    name: Signed image with a Critical CVE
+    action: http:backstage:request
+    input:
+      method: GET
+      path: /proxy/securepipe-join/api/demo/wait/${{ steps.start.output.body.job }}?case=5
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  - id: c6
+    name: Signed image without a scan attestation
+    action: http:backstage:request
+    input:
+      method: GET
+      path: /proxy/securepipe-join/api/demo/wait/${{ steps.start.output.body.job }}?case=6
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  - id: result
+    name: Summary
+    action: http:backstage:request
+    input:
+      method: GET
+      path: /proxy/securepipe-join/api/demo/result/${{ steps.start.output.body.job }}
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  output:
+    text:
+    - title: Result
+      content: ${{ steps.result.output.body.markdown }}
+---
+apiVersion: scaffolder.backstage.io/v1beta3
+kind: Template
+metadata:
+  name: check-precommit-gitleaks
+  title: Gitleaks pre-commit hook check
+  description: Try to commit a randomly generated fake AWS key in a copy of the repo and record what the Gitleaks hook does. The key is never printed and nothing is pushed.
+  tags:
+  - gitleaks
+spec:
+  owner: group:default/securepipe
+  type: security-test
+  parameters: []
+  steps:
+  - id: start
+    name: Commit a fake key
+    action: http:backstage:request
+    input:
+      method: POST
+      path: /proxy/securepipe-join/api/demo/start/gitleaks-commit
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  - id: result
+    name: Result
+    action: http:backstage:request
+    input:
+      method: GET
+      path: /proxy/securepipe-join/api/demo/result/${{ steps.start.output.body.job }}
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  output:
+    text:
+    - title: Result
+      content: '${{ steps.result.output.body.markdown }}
+
+
+        ```
+
+        ${{ steps.result.output.body.tail }}
+
+        ```'
+---
+apiVersion: scaffolder.backstage.io/v1beta3
+kind: Template
+metadata:
+  name: check-ci-secret
+  title: CI secret scan check
+  description: Commit a fake key with --no-verify (skipping the hook) to a temporary branch, open an MR and record the pipeline result. Branch and MR are removed afterwards.
+  tags:
+  - gitleaks
+  - gitlab
+spec:
+  owner: group:default/securepipe
+  type: security-test
+  parameters: []
+  steps:
+  - id: start
+    name: Push temporary branch, wait for MR pipeline
+    action: http:backstage:request
+    input:
+      method: POST
+      path: /proxy/securepipe-join/api/demo/start/gitleaks-ci
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  - id: result
+    name: Result
+    action: http:backstage:request
+    input:
+      method: GET
+      path: /proxy/securepipe-join/api/demo/result/${{ steps.start.output.body.job }}
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  output:
+    text:
+    - title: Result
+      content: '${{ steps.result.output.body.markdown }}
+
+
+        ```
+
+        ${{ steps.result.output.body.tail }}
+
+        ```'
+---
+apiVersion: scaffolder.backstage.io/v1beta3
+kind: Template
+metadata:
+  name: check-mr-workflow
+  title: Merge request workflow check
+  description: 'As user dev1: try to push straight to main, then push a branch and open an MR; record the permissions and which jobs the MR pipeline runs. Branch and MR are removed afterwards.'
+  tags:
+  - gitlab
+  - rbac
+spec:
+  owner: group:default/securepipe
+  type: security-test
+  parameters: []
+  steps:
+  - id: start
+    name: Push to main, push branch, open MR, wait for pipeline
+    action: http:backstage:request
+    input:
+      method: POST
+      path: /proxy/securepipe-join/api/demo/start/mr-flow
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  - id: result
+    name: Result
+    action: http:backstage:request
+    input:
+      method: GET
+      path: /proxy/securepipe-join/api/demo/result/${{ steps.start.output.body.job }}
+      headers:
+        X-SecurePipe: '1'
+      timeout: 900000
+  output:
+    text:
+    - title: Result
+      content: '${{ steps.result.output.body.markdown }}
+
+
+        ```
+
+        ${{ steps.result.output.body.tail }}
+
+        ```'
+---
+apiVersion: scaffolder.backstage.io/v1beta3
+kind: Template
+metadata:
+  name: incident-attack
+  title: 'Penetration test: replace the application image'
+  description: 'Simulate an attacker holding a leaked CI robot secret: push a foreign image to Harbor, then point deployment securepipe-app at it. Records how the system reacts and how fast.'
+  tags:
+  - red-team
+  - harbor
+  - kyverno
+spec:
+  owner: group:default/securepipe
+  type: security-test
+  parameters: []
+  steps:
+  - id: s
+    name: Push foreign image, patch deployment
+    action: http:backstage:request
+    input:
+      method: POST
+      path: /proxy/securepipe-join/api/demo/incident/attack
+      headers:
+        X-SecurePipe: '1'
+      timeout: 600000
+  output:
+    text:
+    - title: Result
+      content: ${{ steps.s.output.body.markdown }}
+---
+apiVersion: scaffolder.backstage.io/v1beta3
+kind: Template
+metadata:
+  name: incident-alerts
+  title: Security alerts
+  description: Blocked deployments, time to detect (MTTD) and the PolicyViolation events Kyverno recorded in the cluster.
+  tags:
+  - blue-team
+  - kyverno
+spec:
+  owner: group:default/securepipe
+  type: incident-response
+  parameters: []
+  steps:
+  - id: s
+    name: Read alerts
+    action: http:backstage:request
+    input:
+      method: GET
+      path: /proxy/securepipe-join/api/demo/incident/alerts
+      headers:
+        X-SecurePipe: '1'
+      timeout: 600000
+  output:
+    text:
+    - title: Result
+      content: ${{ steps.s.output.body.markdown }}
+---
+apiVersion: scaffolder.backstage.io/v1beta3
+kind: Template
+metadata:
+  name: incident-respond
+  title: Quarantine foreign images
+  description: Remove the images of open incidents from Harbor, with Harbor's audit trail (who pushed, when) and time to respond (MTTR).
+  tags:
+  - blue-team
+  - harbor
+spec:
+  owner: group:default/securepipe
+  type: incident-response
+  parameters: []
+  steps:
+  - id: s
+    name: Delete images, read Harbor audit log
+    action: http:backstage:request
+    input:
+      method: POST
+      path: /proxy/securepipe-join/api/demo/incident/respond
+      headers:
+        X-SecurePipe: '1'
+      timeout: 600000
+  output:
+    text:
+    - title: Result
+      content: ${{ steps.s.output.body.markdown }}
+---
+apiVersion: scaffolder.backstage.io/v1beta3
+kind: Template
+metadata:
+  name: incident-recover
+  title: Post-incident recovery check
+  description: Is the application healthy, is it running the signed digest, and what happens when the same attack is repeated.
+  tags:
+  - blue-team
+  - cosign
+  - kyverno
+spec:
+  owner: group:default/securepipe
+  type: incident-response
+  parameters: []
+  steps:
+  - id: s
+    name: Check application, repeat the attack
+    action: http:backstage:request
+    input:
+      method: POST
+      path: /proxy/securepipe-join/api/demo/incident/recover
+      headers:
+        X-SecurePipe: '1'
+      timeout: 600000
+  output:
+    text:
+    - title: Result
+      content: ${{ steps.s.output.body.markdown }}

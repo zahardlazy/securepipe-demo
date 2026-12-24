@@ -1,22 +1,25 @@
 #!/usr/bin/env python3
-"""SecurePipe Nodes page: list the cluster's machines and add a new one.
+"""SecurePipe join service: the backend behind the portal's "Add a machine to the lab" template.
 
-Runs on machine 1 as the lab user, bound to 127.0.0.1 (the Windows browser reaches it
-through WSL's localhost forwarding). Standard library only.
+Runs on machine 1 as the lab user. Standard library only. No page of its own: the
+SecurePipe portal (Red Hat Developer Hub, onprem/portal) is the GUI. The portal reaches
+it through its proxy (/api/proxy/securepipe-join), which adds the shared token.
 
-  GET  /             the page
   GET  /api/nodes    machines in the cluster (kubectl) + tunnel state (wg)
   GET  /api/job      the current add/verify job: stage, invite line, checks, log
   POST /api/join     start: invite.sh --json -> find-node.sh -> add-node.sh -> verify-node.sh
   POST /api/verify   start verify-node.sh alone
   POST /api/cancel   stop the running job
 
-POST needs the header X-SecurePipe: 1 (a page on another site cannot send it without a
-CORS preflight, which this server never answers), and every request must carry a Host
-of 127.0.0.1 or localhost (blocks DNS rebinding).
+Every request needs X-SecurePipe-Token = $JOIN_TOKEN (when set) and a known Host; POST
+also needs X-SecurePipe: 1. Progress goes to the portal's bell (notifications API), and
+the machines are written as catalog entities to $MACHINES_YAML every 30 s.
 """
+import hmac
 import json
 import os
+import sys
+import urllib.request
 import re
 import signal
 import subprocess
@@ -27,9 +30,39 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 MULTIHOST = HERE.parent
+sys.path.insert(0, str(MULTIHOST.parent / "portal"))
+import lab_actions  # noqa: E402  demo scenes for the portal templates
+import portal_identity  # noqa: E402
 PORT = int(os.environ.get("NODES_UI_PORT", "18093"))
 KUBECTL = os.environ.get("KUBECTL", str(Path.home() / ".local/bin/kubectl"))
-ALLOWED_HOSTS = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
+BIND = os.environ.get("NODES_UI_BIND", "127.0.0.1")
+TOKEN = os.environ.get("JOIN_TOKEN", "")
+ADMINS = set(os.environ.get("PORTAL_ADMINS", "user:default/root").split())
+PORTAL = os.environ.get("PORTAL_URL", "http://127.0.0.1:7007")
+MACHINES_YAML = os.environ.get("MACHINES_YAML", "")
+ALLOWED_HOSTS = {f"127.0.0.1:{PORT}", f"localhost:{PORT}", f"{BIND}:{PORT}"}
+STAGE_TEXT = {
+    "found": "New machine found on the LAN",
+    "tunnel": "WireGuard tunnel up",
+    "joined": "New machine joined the K3s cluster",
+    "isolation": "VLAN 200 isolation as designed",
+    "done": "Checks 5/5 passed",
+}
+
+
+def notify(title, description, severity="normal"):
+    """Post to the portal bell; the join never fails because the portal is down."""
+    if not TOKEN:
+        return
+    body = json.dumps({"recipients": {"type": "broadcast"},
+                       "payload": {"title": title, "description": description, "severity": severity,
+                                   "topic": "securepipe-join", "link": "/catalog?filters[kind]=resource&filters[type]=machine"}})
+    req = urllib.request.Request(PORTAL + "/api/notifications/notifications", data=body.encode(), method="POST",
+                                 headers={"Content-Type": "application/json", "Authorization": "Bearer " + TOKEN})
+    try:
+        urllib.request.urlopen(req, timeout=5).read()
+    except Exception as exc:
+        print("notify failed:", exc, flush=True)
 
 # Log lines that move the job to the next stage (first match wins, order matters).
 STAGES = [
@@ -72,6 +105,7 @@ class Job:
                     self.stage_times[stage] = time.time()
                     if stage == "found":
                         self.host = m.group(1)
+                    threading.Thread(target=notify, args=(STAGE_TEXT[stage], text[:200]), daemon=True).start()
             m = re.match(r"^(PASS|FAIL)\s+(.*)$", text)
             if m:
                 self.checks.append({"ok": m.group(1) == "PASS", "text": m.group(2)})
@@ -116,6 +150,11 @@ def finish(job, rc):
         job.state = "ok" if rc == 0 else "failed"
         if rc != 0 and not job.error:
             job.error = job.log[-1][1] if job.log else f"exit code {rc}"
+    what = "Add machine" if job.kind == "join" else "Check machine 2"
+    if job.state == "ok":
+        notify(f"{what}: done", f"{len([c for c in job.checks if c['ok']])}/{len(job.checks)} checks passed", "normal")
+    elif job.state == "failed":
+        notify(f"{what}: failed", (job.error or "")[:300], "high")
 
 
 def join_worker(job):
@@ -184,7 +223,7 @@ def nodes():
             machine = labels.get("securepipe.lab/machine")
             result["nodes"].append({
                 "name": name,
-                "machine": f"Máy {machine[1:]}" if machine and machine.startswith("m") else "Máy 1",
+                "machine": f"Machine {machine[1:]}" if machine and machine.startswith("m") else "Machine 1",
                 "role": "control plane" if "node-role.kubernetes.io/control-plane" in labels else "worker",
                 "ready": ready, "ip": ip,
                 "kernel": st.get("nodeInfo", {}).get("kernelVersion", ""),
@@ -212,6 +251,38 @@ def nodes():
     return result
 
 
+def machines_yaml(result):
+    docs = []
+    for n in result["nodes"]:
+        state = "Ready" if n["ready"] else "NotReady"
+        docs.append({
+            "apiVersion": "backstage.io/v1alpha1", "kind": "Resource",
+            "metadata": {
+                "name": n["name"], "title": f'{n["machine"]} · {n["name"]}',
+                "description": f'{n["role"]}, {state}, IP {n["ip"]}, {n["pods"]} pod, kubelet {n["version"]}, kernel {n["kernel"]}',
+                "tags": [n["machine"].lower().replace("á", "a").replace(" ", "-"), state.lower()],
+                "labels": {"securepipe.lab/ready": str(n["ready"]).lower()},
+                "links": [{"url": "http://127.0.0.1:14466/c/main/nodes/" + n["name"], "title": "Headlamp", "icon": "dashboard"}],
+            },
+            "spec": {"type": "machine", "owner": "group:default/securepipe", "system": "securepipe",
+                     "dependsOn": [] if n["role"] == "control plane" else ["resource:default/k3s-cluster"]},
+        })
+    return "\n---\n".join(json.dumps(d, ensure_ascii=False) for d in docs) + "\n"
+
+
+def machines_writer():
+    while True:
+        try:
+            result = nodes()
+            if result["nodes"]:
+                tmp = MACHINES_YAML + ".tmp"
+                Path(tmp).write_text(machines_yaml(result), encoding="utf-8")
+                os.replace(tmp, MACHINES_YAML)
+        except Exception as exc:
+            print("machines writer:", exc, flush=True)
+        time.sleep(30)
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "securepipe-nodes"
 
@@ -228,17 +299,39 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def demo(self, method):
+        path, _, query = self.path.partition("?")
+        n = min(int(self.headers.get("Content-Length") or 0), 65536)
+        body = self.rfile.read(n) if method == "POST" and n else b""
+        res = lab_actions.handle(method, path, query, body)
+        return self.send(*res) if res else self.send(404, {"error": "not found"})
+
     def guard(self):
         if self.headers.get("Host") not in ALLOWED_HOSTS:
             self.send(403, {"error": "bad Host"})
+            return False
+        if TOKEN and not hmac.compare_digest(self.headers.get("X-SecurePipe-Token", ""), TOKEN):
+            self.send(403, {"error": "bad token"})
+            return False
+        # Only operations started in the portal get here, with the signed-in user's identity.
+        try:
+            self.user = portal_identity.caller(self.headers.get("Authorization", ""), PORTAL)
+        except portal_identity.Denied as exc:
+            print(f"DENIED {self.command} {self.path}: {exc}", flush=True)
+            self.send(403, {"error": str(exc)})
+            return False
+        if self.command == "POST":
+            print(f"{time.strftime('%F %T')} {self.user} {self.command} {self.path}", flush=True)
+        if self.path == "/api/join" and self.user not in ADMINS:
+            self.send(403, {"error": f"{self.user} may not add machines (portal-admin only)"})
             return False
         return True
 
     def do_GET(self):
         if not self.guard():
             return
-        if self.path in ("/", "/index.html"):
-            return self.send(200, (HERE / "index.html").read_bytes(), "text/html; charset=utf-8")
+        if self.path.startswith("/api/demo/"):
+            return self.demo("GET")
         if self.path == "/api/nodes":
             return self.send(200, nodes())
         if self.path == "/api/job":
@@ -250,9 +343,18 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.headers.get("X-SecurePipe") != "1":
             return self.send(403, {"error": "missing X-SecurePipe header"})
+        if self.path.startswith("/api/demo/"):
+            return self.demo("POST")
         if self.path in ("/api/join", "/api/verify"):
             job = start("join" if self.path == "/api/join" else "verify")
-            return self.send(202, job.view()) if job else self.send(409, {"error": "a job is already running"})
+            if not job:
+                return self.send(409, {"error": "a job is already running"})
+            # the portal template shows the paste lines from this reply, so wait for them
+            for _ in range(600):
+                if job.kind != "join" or job.line or job.state != "running":
+                    break
+                time.sleep(0.1)
+            return self.send(202 if job.state != "failed" else 500, job.view())
         if self.path == "/api/cancel":
             if JOB and JOB.state == "running":
                 JOB.cancel()
@@ -261,5 +363,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    print(f"SecurePipe Nodes page: http://127.0.0.1:{PORT}/", flush=True)
-    ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()
+    if MACHINES_YAML:
+        threading.Thread(target=machines_writer, daemon=True).start()
+    print(f"SecurePipe join service on {BIND}:{PORT}", flush=True)
+    ThreadingHTTPServer((BIND, PORT), Handler).serve_forever()
